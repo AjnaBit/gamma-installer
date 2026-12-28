@@ -14,7 +14,7 @@ Independent, lightweight and extensible Linux installation framework.
 
 ## v0.4.0 — Distribution Adapter Layer
 
-Version 0.4.0 introduces an optional adapter registry that identifies known distributions from **already extracted source directories**:
+Version 0.4.0 introduces an optional adapter registry that identifies known distributions from extracted source directories and installed system roots:
 
 - Debian: `.disk/info` or stable repository metadata.
 - Ubuntu: Casper filesystem/manifest markers.
@@ -23,7 +23,7 @@ Version 0.4.0 introduces an optional adapter registry that identifies known dist
 - Explicit confidence and evidence in the adapter result.
 - Specific Ubuntu detection takes precedence over generic Debian-family metadata.
 
-Adapters are isolated from the core and use the existing injectable, read-only `SourceProbe`. They do not mount ISO images, inspect block devices, install packages, or alter disks. ISO files must be extracted or made available by a separate future source-access layer before directory adapters can identify their distribution.
+Adapters are isolated from the core and use the existing injectable, read-only `SourceProbe`. Extracted sources are identified by distribution-specific layout markers; installed or live systems can be identified through an exact `ID` value in `/etc/os-release`. They do not mount ISO images, inspect block devices, install packages, or alter disks. ISO files must be extracted or made available by a separate source-access layer before directory adapters can identify their distribution.
 
 Marker-based recognition is heuristic and release-dependent. It does not establish that a source is complete, authentic, safe, or installable. Unknown layouts remain unknown rather than being guessed.
 
