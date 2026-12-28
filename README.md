@@ -12,6 +12,19 @@ Independent, lightweight and extensible Linux installation framework.
 - Optional distribution adapters for Debian, Ubuntu, Arch Linux, and Fedora.
 - No mandatory systemd, package manager, or desktop-environment dependency.
 
+## v0.6.0 — Real QEMU Guest Integration Matrix
+
+Version 0.6.0 adds automated boot-and-test coverage using real QEMU virtual machines:
+
+- Debian 13, Ubuntu 24.04 LTS, Arch Linux cloud image, and Fedora 45.
+- Each matrix job boots a disposable cloud guest and waits for SSH readiness.
+- The guest installs its native build dependencies, checks out the exact workflow commit, builds Gamma Installer, and runs the full CTest suite.
+- The existing guest helper verifies `InstalledSystem` runtime detection and the expected distribution identity.
+- QEMU serial output and guest test logs are uploaded as per-distribution artifacts.
+- KVM is used when available; otherwise QEMU falls back to TCG software emulation.
+
+**Scope:** v0.6.0's automated VM matrix validates installed cloud guests. It does not yet validate Live ISO boot, EarlyBoot/initramfs, Recovery, UEFI/BIOS combinations, or every release/architecture. Those remain separate test targets. A green matrix is evidence for the exact image versions used by that workflow, not a universal compatibility guarantee.
+
 ## v0.5.0 — Runtime Detection Hardening
 
 Version 0.5.0 improves runtime marker handling:
@@ -59,9 +72,14 @@ Run:
 ./build/gamma-installer --identify-distro /path/to/extracted/source
 ```
 
-## VM integration matrix
+## VM integration
 
-The manual VM test plan covers Debian, Ubuntu, Arch Linux, and Fedora in Live and installed-system scenarios. See [tests/vm/README.md](tests/vm/README.md). Tests must be run on disposable virtual machines and recorded per exact release. Planned matrix entries are not compatibility claims.
+The CI workflow runs two layers:
+
+1. Native Linux x86_64 build and unit tests.
+2. A four-distribution QEMU cloud-guest matrix (Debian, Ubuntu, Arch Linux, Fedora).
+
+See [tests/vm/README.md](tests/vm/README.md) for the automated scope and manual Live/Recovery test plan. VM jobs use disposable virtual disks and do not attach or modify host disks.
 
 ## Runtime targets
 
@@ -74,7 +92,7 @@ Runtime-specific integration and dependency packaging remain separate; a normal 
 
 ## Safety and limitations
 
-Version 0.5.0 remains read-only. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. No automatic mounting, partitioning, formatting, package installation, bootloader writes, or disk modification is performed.
+Gamma Installer remains read-only with respect to the guest's installation targets. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. The VM CI provisions disposable virtual disks for test guests; it does not partition, format, mount, or install to a host physical disk.
 
 ## License
 
