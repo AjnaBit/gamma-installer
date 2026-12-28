@@ -25,7 +25,7 @@ public:
     }
 };
 bool check(bool ok, const char* name) {
-    std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << '\\n';
+    std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << '\n';
     return ok;
 }
 }
@@ -34,7 +34,7 @@ int main() {
     int failures = 0;
     p.dirs["/debian"] = p.dirs["/ubuntu"] = p.dirs["/arch"] =
         p.dirs["/fedora"] = p.dirs["/empty"] = p.dirs["/installed"] = true;
-    p.files["/installed/etc/os-release"] = "NAME=Fedora Linux\\nID=fedora\\n";
+    p.files["/installed/etc/os-release"] = "NAME=Fedora Linux\nID=fedora\n";
     p.paths["/debian/.disk/info"] = true;
     p.paths["/ubuntu/casper/filesystem.squashfs"] = true;
     p.paths["/ubuntu/.disk/info"] = true;
