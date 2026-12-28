@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run inside a disposable Debian, Arch, or Fedora guest after building Gamma Installer.
+# Run inside a disposable Debian, Ubuntu, Arch, or Fedora guest after building Gamma Installer.
 # This script only invokes read-only detection and source inspection.
 BIN=${GAMMA_INSTALLER_BIN:-./build/gamma-installer}
 EXPECTED_RUNTIME=${EXPECTED_RUNTIME:-}
