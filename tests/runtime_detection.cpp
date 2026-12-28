@@ -32,6 +32,11 @@ int main() {
         failures += !expect(gamma::detectRuntime(p).kind, gamma::RuntimeKind::EarlyBoot, "initramfs marker");
     }
     {
+        FakeProbe p; p.files["/etc/os-release"] = "ID=debian\n";
+        p.markers["/run/initramfs"] = true;
+        failures += !expect(gamma::detectRuntime(p).kind, gamma::RuntimeKind::InstalledSystem, "persistent initramfs directory on installed system");
+    }
+    {
         FakeProbe p; p.files["/proc/cmdline"] = "quiet splash boot=live";
         p.markers["/run/live/medium"] = true;
         const auto r = gamma::detectRuntime(p);
