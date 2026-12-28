@@ -17,7 +17,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install git -y
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           ref: main
           fetch-depth: 0
