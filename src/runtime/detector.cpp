@@ -54,11 +54,12 @@ RuntimeDetection detectRuntime(const RuntimeProbe& probe) {
         if (hasRecoveryToken(cmdline)) addEvidence(result, "recovery-related kernel command-line option");
         return result;
     }
-    if (probe.exists("/etc/initrd-release") || probe.exists("/run/initramfs")) {
+    // /run/initramfs can persist on a normally booted system. The dedicated
+    // /etc/initrd-release marker identifies the initrd userspace itself.
+    if (probe.exists("/etc/initrd-release")) {
         result.kind = RuntimeKind::EarlyBoot;
         result.confidence = 95;
-        if (probe.exists("/etc/initrd-release")) addEvidence(result, "initramfs marker: /etc/initrd-release");
-        if (probe.exists("/run/initramfs")) addEvidence(result, "initramfs runtime directory: /run/initramfs");
+        addEvidence(result, "initramfs marker: /etc/initrd-release");
         return result;
     }
 
