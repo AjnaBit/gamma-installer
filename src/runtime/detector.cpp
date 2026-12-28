@@ -56,6 +56,9 @@ bool LinuxRuntimeProbe::exists(std::string_view path) const {
            std::string(path) == "/run/live/medium" ||
            std::string(path) == "/lib/live/mount/medium" ||
            std::string(path) == "/run/casper" ||
+           std::string(path) == "/run/archiso/bootmnt" ||
+           std::string(path) == "/run/initramfs/live" ||
+           std::string(path) == "/run/LiveOS" ||
            std::string(path) == "/run/recovery-mode";
 }
 
@@ -106,16 +109,27 @@ RuntimeDetection detectRuntime(const RuntimeProbe& probe) {
         return result;
     }
 
-    const bool liveBoot = hasToken(commandLine, "boot=live");
+    const bool liveBoot = hasToken(commandLine, "boot=live") ||
+                          hasToken(commandLine, "rd.live.image");
+    const bool liveRoot = commandLine.find("root=live:") != std::string::npos;
     const bool liveMedium = probe.exists("/run/live/medium") ||
                             probe.exists("/lib/live/mount/medium") ||
-                            probe.exists("/run/casper");
+                            probe.exists("/run/casper") ||
+                            probe.exists("/run/archiso/bootmnt") ||
+                            probe.exists("/run/initramfs/live") ||
+                            probe.exists("/run/LiveOS");
 
-    if (liveBoot || liveMedium) {
+    if (liveBoot || liveRoot || liveMedium) {
         result.kind = RuntimeKind::LiveSession;
-        result.confidence = (liveBoot && liveMedium) ? 98 : 82;
-        if (liveBoot) {
+        result.confidence = ((liveBoot || liveRoot) && liveMedium) ? 98 : 82;
+        if (hasToken(commandLine, "boot=live")) {
             addEvidence(result, "kernel command line contains boot=live");
+        }
+        if (hasToken(commandLine, "rd.live.image")) {
+            addEvidence(result, "kernel command line contains rd.live.image");
+        }
+        if (liveRoot) {
+            addEvidence(result, "kernel command line contains a live root source");
         }
         if (probe.exists("/run/live/medium")) {
             addEvidence(result, "live medium marker: /run/live/medium");
@@ -125,6 +139,15 @@ RuntimeDetection detectRuntime(const RuntimeProbe& probe) {
         }
         if (probe.exists("/run/casper")) {
             addEvidence(result, "Casper runtime marker: /run/casper");
+        }
+        if (probe.exists("/run/archiso/bootmnt")) {
+            addEvidence(result, "Arch ISO runtime marker: /run/archiso/bootmnt");
+        }
+        if (probe.exists("/run/initramfs/live")) {
+            addEvidence(result, "Fedora-style live image marker: /run/initramfs/live");
+        }
+        if (probe.exists("/run/LiveOS")) {
+            addEvidence(result, "LiveOS runtime marker: /run/LiveOS");
         }
         return result;
     }
