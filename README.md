@@ -68,5 +68,4 @@ write bootloaders, or modify disks.
 
 ## License
 
-GPL-3.0-or-later (project license declaration; include the full license text
-before publishing a release).
+GPL-3.0-or-later. The `LICENSE` file contains the full GNU GPL version 3 text.
