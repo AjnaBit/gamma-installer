@@ -9,21 +9,23 @@ Independent, lightweight and extensible Linux installation framework.
 - Distribution-independent core shared across runtime environments.
 - Early Boot / initramfs, Live Session, installed Linux, and recovery targets.
 - ISO-image and extracted-source directory inspection.
-- Optional distribution recognition without distro-specific core dependencies.
+- Optional distribution adapters for Debian, Ubuntu, Arch Linux, and Fedora.
 - No mandatory systemd, package manager, or desktop-environment dependency.
 
-## v0.3.0 — Read-only Source Engine
+## v0.4.0 — Distribution Adapter Layer
 
-Version 0.3.0 adds an initial source-inspection engine:
+Version 0.4.0 introduces an optional adapter registry that identifies known distributions from **already extracted source directories**:
 
-- Common `SourceProbe` abstraction and provider registry.
-- ISO 9660 primary-volume-descriptor signature inspection.
-- Directory layout recognition for Debian-style, Fedora-style, and Arch-style sources.
-- Evidence-based validation output.
-- Injectable filesystem probing for deterministic unit tests.
-- CLI command: `gamma-installer --inspect-source PATH`.
+- Debian: `.disk/info` or stable repository metadata.
+- Ubuntu: Casper filesystem/manifest markers.
+- Arch Linux: ArchISO root filesystem markers (x86_64 and aarch64).
+- Fedora: Anaconda install image or `.treeinfo`.
+- Explicit confidence and evidence in the adapter result.
+- Specific Ubuntu detection takes precedence over generic Debian-family metadata.
 
-This is an initial structural validator, not a complete ISO parser or installer. It does not verify signatures, checksums, package repositories, or every release-specific layout. A valid result means a recognized marker was found, not that the source is safe or installable.
+Adapters are isolated from the core and use the existing injectable, read-only `SourceProbe`. They do not mount ISO images, inspect block devices, install packages, or alter disks. ISO files must be extracted or made available by a separate future source-access layer before directory adapters can identify their distribution.
+
+Marker-based recognition is heuristic and release-dependent. It does not establish that a source is complete, authentic, safe, or installable. Unknown layouts remain unknown rather than being guessed.
 
 ## Build and test
 
@@ -41,11 +43,12 @@ Run:
 ./build/gamma-installer --version
 ./build/gamma-installer --detect-runtime
 ./build/gamma-installer --inspect-source /path/to/source
+./build/gamma-installer --identify-distro /path/to/extracted/source
 ```
 
 ## VM integration matrix
 
-The manual VM test plan covers Debian, Arch Linux, and Fedora in both Live and installed-system scenarios. See [tests/vm/README.md](tests/vm/README.md). Tests must be run on disposable virtual machines and recorded per exact release. Planned matrix entries are not compatibility claims.
+The manual VM test plan covers Debian, Arch Linux, and Fedora in Live and installed-system scenarios. See [tests/vm/README.md](tests/vm/README.md). Tests must be run on disposable virtual machines and recorded per exact release. Planned matrix entries are not compatibility claims.
 
 ## Runtime targets
 
@@ -58,7 +61,7 @@ Runtime-specific integration and dependency packaging remain separate; a normal 
 
 ## Safety and limitations
 
-Version 0.3.0 is read-only. Source inspection opens regular files for a small ISO signature read and checks known paths in directories. It does not mount images, partition, format, install packages, write bootloaders, or modify disks. Device-node inspection and automatic mounting are intentionally out of scope.
+Version 0.4.0 remains read-only. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. No automatic mounting, partitioning, formatting, package installation, bootloader writes, or disk modification is performed.
 
 ## License
 
