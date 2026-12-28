@@ -2,6 +2,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <utility>
+#include <sstream>
 
 namespace gamma {
 namespace fs = std::filesystem;
@@ -52,7 +54,38 @@ private:
 };
 }
 
+class OsReleaseAdapter final : public DistributionAdapter {
+public:
+    Distribution distribution() const noexcept override { return Distribution::Unknown; }
+    DistributionProfile inspect(const SourceProbe& probe,
+                                std::string_view root) const override {
+        const auto data = probe.readAt((fs::path(std::string(root)) / "etc/os-release").string(),
+                                       0, 8192);
+        if (!data) return {};
+        std::string id;
+        std::istringstream lines(*data);
+        std::string line;
+        while (std::getline(lines, line)) {
+            if (line.rfind("ID=", 0) == 0) {
+                id = line.substr(3);
+                if (id.size() >= 2 && id.front() == '"' && id.back() == '"')
+                    id = id.substr(1, id.size() - 2);
+                break;
+            }
+        }
+        Distribution distro = Distribution::Unknown;
+        std::string family;
+        if (id == "debian") { distro = Distribution::Debian; family = "Debian family"; }
+        else if (id == "ubuntu") { distro = Distribution::Ubuntu; family = "Debian family"; }
+        else if (id == "arch") { distro = Distribution::ArchLinux; family = "Arch family"; }
+        else if (id == "fedora") { distro = Distribution::Fedora; family = "Fedora family"; }
+        if (distro == Distribution::Unknown) return {};
+        return {distro, family, 100, {"Exact ID field in /etc/os-release"}};
+    }
+};
+
 DistributionRegistry::DistributionRegistry() {
+    adapters_.emplace_back(std::make_unique<OsReleaseAdapter>());
     // Order matters: Ubuntu's Casper marker is more specific than Debian's .disk metadata.
     adapters_.emplace_back(std::make_unique<MarkerAdapter>(
         Distribution::Ubuntu, "Debian family",
