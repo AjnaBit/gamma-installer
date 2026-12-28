@@ -8,7 +8,7 @@
 namespace {
 class FakeProbe final : public gamma::SourceProbe {
 public:
-    std::map<std::string, bool> dirs, paths;
+    std::map<std::string, bool> dirs, paths;\n    std::map<std::string, std::string> files;
     bool isRegularFile(std::string_view) const override { return false; }
     bool isDirectory(std::string_view p) const override {
         auto it = dirs.find(std::string(p)); return it != dirs.end() && it->second;
@@ -43,7 +43,7 @@ int main() {
                        gamma::Distribution::ArchLinux, "Arch Linux adapter");
     failures += !check(gamma::identifyDistribution(p, "/fedora").distribution ==
                        gamma::Distribution::Fedora, "Fedora adapter");
-    failures += !check(!gamma::identifyDistribution(p, "/empty").recognized(),
+    failures += !check(gamma::identifyDistribution(p, "/installed").distribution ==\n                       gamma::Distribution::Fedora, "installed system os-release detection");\n    failures += !check(!gamma::identifyDistribution(p, "/empty").recognized(),
                        "unknown source remains unknown");
     failures += !check(!gamma::identifyDistribution(p, "/missing").recognized(),
                        "non-directory rejected");
