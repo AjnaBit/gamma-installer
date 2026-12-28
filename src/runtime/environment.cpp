@@ -1,3 +1,16 @@
 #include "gamma/runtime/environment.hpp"
 
-// Runtime-specific implementations will be added in a later milestone.
+namespace gamma {
+
+const char* toString(RuntimeKind kind) noexcept {
+    switch (kind) {
+    case RuntimeKind::EarlyBoot: return "Early Boot / initramfs";
+    case RuntimeKind::LiveSession: return "Linux Live Session";
+    case RuntimeKind::InstalledSystem: return "Installed Linux";
+    case RuntimeKind::Recovery: return "Recovery Environment";
+    case RuntimeKind::Unknown: return "Unknown";
+    }
+    return "Unknown";
+}
+
+} // namespace gamma
