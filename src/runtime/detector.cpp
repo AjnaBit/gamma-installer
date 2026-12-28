@@ -45,7 +45,7 @@ void addEvidence(RuntimeDetection& result, const char* evidence) {
 } // namespace
 
 bool LinuxRuntimeProbe::exists(std::string_view path) const {
-    std::ifstream file(std::string(path));
+    std::ifstream file{std::string(path)};
     if (file.good()) {
         return true;
     }
@@ -61,7 +61,7 @@ bool LinuxRuntimeProbe::exists(std::string_view path) const {
 
 std::optional<std::string> LinuxRuntimeProbe::readFile(
     std::string_view path) const {
-    std::ifstream file(std::string(path));
+    std::ifstream file{std::string(path)};
     if (!file) {
         return std::nullopt;
     }
