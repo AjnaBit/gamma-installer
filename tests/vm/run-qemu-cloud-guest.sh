@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${DISTRO:?DISTRO is required}"
+: "${EXPECTED_DISTRO:?EXPECTED_DISTRO is required}"
+: "${IMAGE_URL:?IMAGE_URL is required}"
+: "${GITHUB_SHA:?GITHUB_SHA is required}"
+
+WORK_DIR="${RUNNER_TEMP:-$PWD}/gamma-vm-${DISTRO// /-}"
+mkdir -p "$WORK_DIR"
+BASE_IMAGE="$WORK_DIR/base-image"
+DISK_IMAGE="$WORK_DIR/guest.qcow2"
+SEED_IMAGE="$WORK_DIR/seed.iso"
+SSH_KEY="$WORK_DIR/id_ed25519"
+PUBLIC_KEY_FILE="$WORK_DIR/id_ed25519.pub"
+QEMU_PID="$WORK_DIR/qemu.pid"
+SERIAL_LOG="$WORK_DIR/serial.log"
+GUEST_LOG="$WORK_DIR/guest-test.log"
+SSH_PORT=2222
+
+cleanup() {
+  if [[ -f "$QEMU_PID" ]]; then
+    kill "$(cat "$QEMU_PID")" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+echo "::group::Download official cloud image"
+curl --fail --location --retry 3 --retry-delay 5 "$IMAGE_URL" --output "$BASE_IMAGE"
+qemu-img info "$BASE_IMAGE"
+echo "::endgroup::"
+
+qemu-img create -f qcow2 -F qcow2 -b "$BASE_IMAGE" "$DISK_IMAGE" 12G
+ssh-keygen -q -t ed25519 -N "" -f "$SSH_KEY"
+
+case "$DISTRO" in
+  Debian|Ubuntu) SUDO_GROUP=sudo ;;
+  Fedora|Arch) SUDO_GROUP=wheel ;;
+  *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
+esac
+
+PUBKEY="$(cat "$PUBLIC_KEY_FILE")"
+cat > "$WORK_DIR/user-data" <<EOF
+#cloud-config
+users:
+  - default
+  - name: gamma
+    groups: [$SUDO_GROUP]
+    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - $PUBKEY
+ssh_pwauth: false
+disable_root: true
+EOF
+
+cat > "$WORK_DIR/meta-data" <<EOF
+instance-id: gamma-installer-${DISTRO// /-}-${GITHUB_RUN_ID:-local}
+local-hostname: gamma-vm
+EOF
+
+cloud-localds "$SEED_IMAGE" "$WORK_DIR/user-data" "$WORK_DIR/meta-data"
+
+if [[ -e /dev/kvm ]]; then
+  ACCEL_ARGS=(-enable-kvm -cpu host)
+  echo "QEMU acceleration: KVM"
+else
+  ACCEL_ARGS=(-accel tcg,thread=multi -cpu max)
+  echo "QEMU acceleration: TCG (software emulation)"
+fi
+
+qemu-system-x86_64 \
+  -machine q35 \
+  "${ACCEL_ARGS[@]}" \
+  -m 3072 -smp 2 \
+  -drive "file=$DISK_IMAGE,if=virtio,format=qcow2" \
+  -drive "file=$SEED_IMAGE,if=virtio,format=raw,readonly=on" \
+  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
+  -device virtio-net-pci,netdev=net0 \
+  -display none -serial "file:$SERIAL_LOG" -monitor none \
+  -daemonize -pidfile "$QEMU_PID"
+
+SSH=(ssh -i "$SSH_KEY" -p "$SSH_PORT"
+  -o BatchMode=yes
+  -o ConnectTimeout=5
+  -o StrictHostKeyChecking=no
+  -o UserKnownHostsFile=/dev/null
+  gamma@127.0.0.1)
+
+echo "::group::Wait for guest boot and SSH"
+ready=false
+for attempt in $(seq 1 180); do
+  if "${SSH[@]}" true >/dev/null 2>&1; then
+    ready=true
+    break
+  fi
+  sleep 5
+done
+if [[ "$ready" != true ]]; then
+  echo "Guest did not become reachable over SSH."
+  tail -n 100 "$SERIAL_LOG" || true
+  exit 1
+fi
+echo "Guest booted and SSH is available."
+echo "::endgroup::"
+
+echo "::group::Build and test inside $DISTRO guest"
+set +e
+"${SSH[@]}" "bash -s -- '$GITHUB_SHA' '$DISTRO' '$EXPECTED_DISTRO'" <<'REMOTE' 2>&1 | tee "$GUEST_LOG"
+set -euo pipefail
+COMMIT="$1"
+DISTRO="$2"
+EXPECTED_DISTRO="$3"
+
+sudo cloud-init status --wait || true
+
+case "$DISTRO" in
+  Debian|Ubuntu)
+    sudo apt-get update
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git
+    ;;
+  Fedora)
+    sudo dnf install -y cmake gcc-c++ git
+    ;;
+  Arch)
+    sudo pacman -Syu --noconfirm --needed cmake gcc git
+    ;;
+  *)
+    echo "Unsupported distro: $DISTRO" >&2
+    exit 2
+    ;;
+esac
+
+git clone https://github.com/AjnaBit/gamma-installer.git "$HOME/gamma-installer"
+cd "$HOME/gamma-installer"
+git checkout "$COMMIT"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+
+EXPECTED_RUNTIME=InstalledSystem EXPECTED_DISTRO="$EXPECTED_DISTRO" \
+  bash tests/vm/run-guest-test.sh
+
+echo "GUEST_VM_TEST_PASSED=$DISTRO"
+REMOTE
+guest_status=${PIPESTATUS[0]}
+set -e
+echo "::endgroup::"
+
+if [[ "$guest_status" -ne 0 ]]; then
+  echo "Guest test failed. Serial log:"
+  tail -n 100 "$SERIAL_LOG" || true
+  exit "$guest_status"
+fi
+
+echo "VM integration passed: $DISTRO ($EXPECTED_DISTRO), commit $GITHUB_SHA"
