@@ -12,6 +12,19 @@ Independent, lightweight and extensible Linux installation framework.
 - Optional distribution adapters for Debian, Ubuntu, Arch Linux, and Fedora.
 - No mandatory systemd, package manager, or desktop-environment dependency.
 
+## v0.5.0 — Runtime Detection Hardening
+
+Version 0.5.0 improves runtime marker handling:
+
+- Uses filesystem metadata to detect both files and directories, replacing a fixed list of directory markers.
+- Keeps recovery and initramfs precedence over live and installed markers.
+- Recognizes installed-system release metadata at either /etc/os-release or /usr/lib/os-release.
+- Adds a regression test for the /usr/lib/os-release fallback.
+- Fixes newline formatting in the distribution-identification CLI.
+- Unknown environments remain unknown instead of being guessed.
+
+This does not establish compatibility with every live distribution. Slax and Tiny Core family detection still need evidence from their actual booted environments.
+
 ## v0.4.0 — Distribution Adapter Layer
 
 Version 0.4.0 introduces an optional adapter registry that identifies known distributions from extracted source directories and installed system roots:
@@ -48,7 +61,7 @@ Run:
 
 ## VM integration matrix
 
-The manual VM test plan covers Debian, Arch Linux, and Fedora in Live and installed-system scenarios. See [tests/vm/README.md](tests/vm/README.md). Tests must be run on disposable virtual machines and recorded per exact release. Planned matrix entries are not compatibility claims.
+The manual VM test plan covers Debian, Ubuntu, Arch Linux, and Fedora in Live and installed-system scenarios. See [tests/vm/README.md](tests/vm/README.md). Tests must be run on disposable virtual machines and recorded per exact release. Planned matrix entries are not compatibility claims.
 
 ## Runtime targets
 
@@ -61,7 +74,7 @@ Runtime-specific integration and dependency packaging remain separate; a normal 
 
 ## Safety and limitations
 
-Version 0.4.0 remains read-only. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. No automatic mounting, partitioning, formatting, package installation, bootloader writes, or disk modification is performed.
+Version 0.5.0 remains read-only. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. No automatic mounting, partitioning, formatting, package installation, bootloader writes, or disk modification is performed.
 
 ## License
 
