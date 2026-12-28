@@ -62,24 +62,34 @@ EOF
 
 cloud-localds "$SEED_IMAGE" "$WORK_DIR/user-data" "$WORK_DIR/meta-data"
 
-if [[ -e /dev/kvm ]]; then
-  ACCEL_ARGS=(-enable-kvm -cpu host)
-  echo "QEMU acceleration: KVM"
-else
-  ACCEL_ARGS=(-accel tcg,thread=multi -cpu max)
-  echo "QEMU acceleration: TCG (software emulation)"
-fi
-
-qemu-system-x86_64 \
-  -machine q35 \
-  "${ACCEL_ARGS[@]}" \
-  -m 3072 -smp 2 \
-  -drive "file=$DISK_IMAGE,if=virtio,format=qcow2" \
-  -drive "file=$SEED_IMAGE,if=virtio,format=raw,readonly=on" \
-  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
-  -device virtio-net-pci,netdev=net0 \
-  -display none -serial "file:$SERIAL_LOG" -monitor none \
+QEMU_COMMON=(
+  -machine q35
+  -m 3072 -smp 2
+  -drive "file=$DISK_IMAGE,if=virtio,format=qcow2"
+  -drive "file=$SEED_IMAGE,if=virtio,format=raw,readonly=on"
+  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22"
+  -device virtio-net-pci,netdev=net0
+  -display none -serial "file:$SERIAL_LOG" -monitor none
   -daemonize -pidfile "$QEMU_PID"
+)
+
+# /dev/kvm can exist on hosted runners while access is denied to the job user.
+# Try KVM, then fall back to TCG instead of failing the entire matrix.
+if [[ -r /dev/kvm && -w /dev/kvm ]] && \
+   qemu-system-x86_64 -machine q35 -enable-kvm -cpu host -m 128M \
+     -nodefaults -display none -S -daemonize \
+     -pidfile "$WORK_DIR/kvm-probe.pid" >/dev/null 2>&1; then
+  kill "$(cat "$WORK_DIR/kvm-probe.pid")" 2>/dev/null || true
+  echo "QEMU acceleration: KVM"
+  if ! qemu-system-x86_64 "${QEMU_COMMON[@]}" -enable-kvm -cpu host; then
+    echo "KVM launch failed; retrying with TCG."
+    rm -f "$QEMU_PID"
+    qemu-system-x86_64 "${QEMU_COMMON[@]}" -accel tcg,thread=multi -cpu max
+  fi
+else
+  echo "QEMU acceleration: TCG (software emulation; KVM unavailable)"
+  qemu-system-x86_64 "${QEMU_COMMON[@]}" -accel tcg,thread=multi -cpu max
+fi
 
 SSH=(ssh -i "$SSH_KEY" -p "$SSH_PORT"
   -o BatchMode=yes
