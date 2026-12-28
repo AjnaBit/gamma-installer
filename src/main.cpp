@@ -3,7 +3,7 @@
 #include "gamma/source/source.hpp"
 #include <iostream>
 #include <string_view>
-namespace { constexpr std::string_view version = "0.5.0"; }
+namespace { constexpr std::string_view version = "0.6.0"; }
 int main(int argc, char* argv[]) {
     if (argc > 1 && std::string_view(argv[1]) == "--version") {
         std::cout << "Gamma Installer " << version << '\n'; return 0;
