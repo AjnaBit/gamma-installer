@@ -20,7 +20,15 @@ fi
 
 runtime_output="$("$BIN" --detect-runtime)"
 printf '%s\n' "$runtime_output"
-grep -Fq "Runtime: $EXPECTED_RUNTIME" <<<"$runtime_output" || {
+case "$EXPECTED_RUNTIME" in
+  EarlyBoot) expected_runtime_label="Early Boot" ;;
+  LiveSession) expected_runtime_label="Live Session" ;;
+  InstalledSystem) expected_runtime_label="Installed Linux" ;;
+  Recovery) expected_runtime_label="Recovery Environment" ;;
+  Unknown) expected_runtime_label="Unknown" ;;
+  *) echo "Unsupported EXPECTED_RUNTIME: $EXPECTED_RUNTIME" >&2; exit 2 ;;
+esac
+grep -Fq "Runtime: $expected_runtime_label" <<<"$runtime_output" || {
   echo "Runtime mismatch: expected $EXPECTED_RUNTIME" >&2
   exit 1
 }
