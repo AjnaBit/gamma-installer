@@ -134,7 +134,7 @@ case "$DISTRO" in
     sudo dnf install -y cmake gcc-c++ git
     ;;
   Arch)
-    sudo pacman -Syu --noconfirm --needed cmake gcc git
+    sudo pacman -Syu --noconfirm --needed cmake gcc git make
     ;;
   *)
     echo "Unsupported distro: $DISTRO" >&2
