@@ -90,6 +90,25 @@ int main() {
                             "recovery priority over initramfs");
     }
 
+
+    {
+        FakeProbe probe;
+        probe.files["/proc/cmdline"] = "quiet archisobasedir=arch archisolabel=ARCH_2026";
+        probe.markers["/run/archiso/bootmnt"] = true;
+        const auto result = gamma::detectRuntime(probe);
+        failures += !expect(result.kind, gamma::RuntimeKind::LiveSession,
+                            "Arch ISO live marker");
+    }
+
+    {
+        FakeProbe probe;
+        probe.files["/proc/cmdline"] = "quiet rd.live.image";
+        probe.markers["/run/initramfs/live"] = true;
+        const auto result = gamma::detectRuntime(probe);
+        failures += !expect(result.kind, gamma::RuntimeKind::LiveSession,
+                            "Fedora live image markers");
+    }
+
     {
         FakeProbe probe;
         const auto result = gamma::detectRuntime(probe);
