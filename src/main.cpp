@@ -1,11 +1,11 @@
-#include "gamma/runtime/detector.hpp"
+#include "gamma/runtime/detector.hpp"\n#include "gamma/distro/adapter.hpp"
 #include "gamma/source/source.hpp"
 
 #include <iostream>
 #include <string_view>
 
 namespace {
-constexpr std::string_view version = "0.3.0";
+constexpr std::string_view version = "0.4.0";
 }
 
 int main(int argc, char* argv[]) {
@@ -27,6 +27,16 @@ int main(int argc, char* argv[]) {
                   << "Evidence:\n";
         for (const auto& item : detection.evidence) std::cout << "  - " << item << '\n';
         return detection.kind == gamma::RuntimeKind::Unknown ? 2 : 0;
+    }
+    if (argc > 2 && std::string_view(argv[1]) == "--identify-distro") {
+        const gamma::LinuxSourceProbe probe;
+        const auto profile = gamma::identifyDistribution(probe, argv[2]);
+        std::cout << "Distribution: " << gamma::toString(profile.distribution) << '\\n'
+                  << "Family: " << (profile.family.empty() ? "unknown" : profile.family) << '\\n'
+                  << "Confidence: " << profile.confidence << "%\\n"
+                  << "Evidence:\\n";
+        for (const auto& item : profile.evidence) std::cout << "  - " << item << '\\n';
+        return profile.recognized() ? 0 : 2;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--inspect-source") {
         const gamma::LinuxSourceProbe probe;
