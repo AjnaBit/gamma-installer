@@ -2,6 +2,8 @@
 
 Independent, lightweight and extensible Linux installation framework.
 
+**One Core. Multiple Runtime Environments. Zero Distro Lock-in.**
+
 ## Project principles
 
 - Distribution-independent core.
@@ -12,20 +14,19 @@ Independent, lightweight and extensible Linux installation framework.
 - ISO-based and repository-based source abstractions.
 - Extensible distribution adapters.
 - No mandatory systemd or desktop-environment dependency.
-- Simulation-only in v0.1.0-alpha.
 
-## v0.1.0-alpha scope
+## v0.2.0 scope
 
-This is the initial project foundation. It provides:
+Version 0.2.0 introduces read-only runtime detection:
 
-- C++20 and CMake project setup.
-- Runtime environment abstraction.
-- A small command-line entry point.
-- A version test for CI.
-- GitHub Actions build and test workflow.
+- Detect Early Boot / initramfs using initramfs markers.
+- Detect Linux Live Sessions using kernel command-line and live-medium markers.
+- Detect Recovery environments using explicit recovery markers and kernel options.
+- Detect an installed Linux system using os-release markers.
+- Report confidence and the evidence used for the classification.
+- Use an injectable runtime probe so detection can be tested without changing the host.
 
-Runtime detection, TUI, ISO inspection, hardware discovery, distribution adapters,
-and real installation operations are planned work and are not implemented yet.
+Runtime detection is heuristic. Its confidence value describes the strength of the available markers; it is not a guarantee.
 
 ## Build
 
@@ -44,27 +45,25 @@ Run:
 ```sh
 ./build/gamma-installer
 ./build/gamma-installer --version
+./build/gamma-installer --detect-runtime
 ```
 
 ## Runtime targets
 
-The architecture is intended to support:
+The architecture targets:
 
 1. Early Boot / initramfs
 2. Linux Live Session
 3. Installed Linux
 4. Recovery environments
 
-The same core is shared. Runtime-specific integration and dependency packaging
-will be handled separately; a normal dynamically linked build is not automatically
-suitable for every initramfs.
+The same core is shared. Runtime-specific integration and dependency packaging will be handled separately; a normal dynamically linked build is not automatically suitable for every initramfs.
 
-## Safety
+## Safety and current limitations
 
-Version 0.1.0-alpha is informational and simulation-only.
+Version 0.2.0 performs runtime detection only.
 
-It does not partition, format, mount target filesystems, install packages,
-write bootloaders, or modify disks.
+It does not partition, format, mount target filesystems, install packages, write bootloaders, or modify disks. Detection relies on common Linux marker paths and kernel command-line options; unusual distributions and custom recovery environments may require additional markers.
 
 ## License
 
