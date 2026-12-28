@@ -15,7 +15,7 @@ Independent, lightweight and extensible Linux installation framework.
 - Extensible distribution adapters.
 - No mandatory systemd or desktop-environment dependency.
 
-## v0.2.0 scope
+## Current implementation: v0.2.0
 
 Version 0.2.0 introduces read-only runtime detection:
 
@@ -27,6 +27,27 @@ Version 0.2.0 introduces read-only runtime detection:
 - Use an injectable runtime probe so detection can be tested without changing the host.
 
 Runtime detection is heuristic. Its confidence value describes the strength of the available markers; it is not a guarantee.
+
+## v0.3.0 development scope
+
+The next milestone is the read-only Source Engine:
+
+- Define a common source-provider interface and source registry.
+- Inspect candidate ISO files and source directories without mounting them automatically.
+- Validate source metadata and report why a candidate is accepted or rejected.
+- Keep distribution-specific recognition in optional adapters, outside the shared core.
+- Add automated unit tests and a manual VM integration matrix.
+
+### Planned VM distribution matrix
+
+| Distribution | Live VM | Installed VM |
+|---|---:|---:|
+| Debian | Planned | Planned |
+| Arch Linux | Planned | Planned |
+| Fedora | Planned | Planned |
+
+The VM plan and result template are documented in [tests/vm/README.md](tests/vm/README.md).
+These are planned test targets, not yet verified compatibility claims.
 
 ## Build
 
@@ -61,7 +82,7 @@ The same core is shared. Runtime-specific integration and dependency packaging w
 
 ## Safety and current limitations
 
-Version 0.2.0 performs runtime detection only.
+The current v0.2.0 implementation performs runtime detection only. The v0.3.0 source-engine work is planned and must remain read-only.
 
 It does not partition, format, mount target filesystems, install packages, write bootloaders, or modify disks. Detection relies on common Linux marker paths and kernel command-line options; unusual distributions and custom recovery environments may require additional markers.
 
