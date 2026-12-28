@@ -1,33 +1,34 @@
 # VM Integration Testing
 
-This manual integration matrix complements automated CI tests. A row remains
-"Planned" until the exact scenario has been executed in a real disposable VM and
-its output recorded.
+The automated CI matrix and the manual integration plan cover different runtime targets.
 
-## Distribution matrix
+## Automated v0.6.0 cloud-guest matrix
 
-| Distribution | Live media | Installed system |
-|---|---:|---:|
-| Debian | Planned | Planned |
-| Ubuntu | Planned | Planned |
-| Arch Linux | Planned | Planned |
-| Fedora | Planned | Planned |
+On every push to `main` and on manual workflow dispatch, GitHub Actions runs one QEMU guest job for each distribution:
 
-## Guest preparation
+| Distribution | Cloud guest image | Expected runtime |
+|---|---|---|
+| Debian 13 (Trixie) | Official Debian generic-cloud image | InstalledSystem |
+| Ubuntu 24.04 LTS | Official Ubuntu Noble server cloud image | InstalledSystem |
+| Arch Linux | Arch Linux cloud image | InstalledSystem |
+| Fedora 45 | Official Fedora Cloud Base image | InstalledSystem |
 
-Use an official ISO and a disposable VM. Install the build prerequisites using
-the distribution's package manager, then build Gamma Installer from the checked-out
-repository:
+Each job downloads its image, creates a disposable qcow2 overlay, boots the guest under QEMU, provisions a temporary SSH key using cloud-init, and waits for the guest to become reachable. It then installs the native build tools, checks out the exact commit under test, builds Gamma Installer, runs CTest, and invokes `run-guest-test.sh` to verify runtime and distribution detection.
+
+QEMU uses KVM when the runner exposes `/dev/kvm`; otherwise it uses TCG software emulation. The VM job timeout is 60 minutes. Guest serial output and test logs are uploaded as artifacts even when a job fails.
+
+The automated matrix currently tests **installed cloud guests only**. A successful run does not prove Live ISO, EarlyBoot/initramfs, Recovery, BIOS/UEFI, other architectures, or all releases. Cloud images are rolling or versioned upstream images, so consult the job logs to identify the exact image used in a run.
+
+## Manual Live and Recovery testing
+
+Live media and Recovery require separate boot scenarios and are not marked passed by the cloud-guest matrix.
+
+Use a disposable VM and an official ISO. Do not attach a host physical disk. For each scenario, build Gamma Installer in the guest:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 2
 ```
-
-The guest needs CMake and a C++20 compiler. Git is needed only to clone the
-repository. Do not attach a host physical disk to the VM.
-
-## Guest-side test
 
 For a live session:
 
@@ -35,42 +36,32 @@ For a live session:
 EXPECTED_RUNTIME=LiveSession EXPECTED_DISTRO=Debian bash tests/vm/run-guest-test.sh
 ```
 
-Replace `Debian` with `Ubuntu`, `Arch Linux`, or `Fedora` as appropriate.
-For an installed guest:
+Replace `Debian` with `Ubuntu`, `Arch Linux`, or `Fedora` as appropriate. For an installed guest:
 
 ```sh
 EXPECTED_RUNTIME=InstalledSystem EXPECTED_DISTRO=Debian bash tests/vm/run-guest-test.sh
 ```
 
-The distro expectation must match the exact string printed by
-`--identify-distro`. Set `GAMMA_INSTALLER_BIN` if the executable is not at
-`./build/gamma-installer`. To validate an extracted installation source too:
+The distro expectation must match the exact string printed by `--identify-distro`. Set `GAMMA_INSTALLER_BIN` if the executable is not at `./build/gamma-installer`. To inspect an extracted source directory too:
 
 ```sh
 EXPECTED_RUNTIME=LiveSession EXPECTED_DISTRO=Debian \
 SOURCE_PATH=/path/to/extracted/source bash tests/vm/run-guest-test.sh
 ```
 
-The helper only runs read-only runtime detection, distro identification, and
-optional source inspection. It does not mount, partition, format, or write to
-disks.
+The helper only runs read-only runtime detection, distro identification, and optional source inspection. It does not mount, partition, format, or write to installation disks.
 
-## VM setup and evidence
+## Evidence to record
 
-Use QEMU/KVM, virt-manager, or another hypervisor. Suggested baseline is 2 vCPUs,
-2 GiB RAM, and a 20 GiB disposable virtual disk for installed-system scenarios.
-Increase resources if the selected live image requires it. Use snapshots so each
-scenario starts from a known state.
+For each manual run, record:
 
-For every run, record:
 - Distribution release and architecture.
-- Official ISO filename and checksum.
+- ISO filename and checksum.
 - Hypervisor and firmware mode (BIOS/UEFI).
-- Whether the guest is Live or Installed.
+- Whether the guest is Live, Installed, EarlyBoot, or Recovery.
 - Full command output and pass/fail result.
 
-A successful run on one release does not prove support for every release or
-architecture.
+A successful run on one release does not prove support for every release or architecture. Initramfs and Recovery scenarios need dedicated test images and must not be marked passed based only on unit tests.
 
 ## Result template
 
@@ -84,6 +75,3 @@ architecture.
 | Arch / [snapshot/date] | Installed | InstalledSystem | [result] | [result] | [yes/no] | [evidence] |
 | Fedora / [release] | Live | LiveSession | [result] | [result] | [yes/no] | [evidence] |
 | Fedora / [release] | Installed | InstalledSystem | [result] | [result] | [yes/no] | [evidence] |
-
-Initramfs and recovery scenarios are tracked separately. They need dedicated
-test images and should not be marked passed based only on the simulated unit tests.
