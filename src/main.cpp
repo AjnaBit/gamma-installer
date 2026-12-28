@@ -1,4 +1,5 @@
-#include "gamma/runtime/detector.hpp"\n#include "gamma/distro/adapter.hpp"
+#include "gamma/runtime/detector.hpp"
+#include "gamma/distro/adapter.hpp"
 #include "gamma/source/source.hpp"
 
 #include <iostream>
@@ -16,7 +17,7 @@ int main(int argc, char* argv[]) {
     if (argc > 1 && std::string_view(argv[1]) == "--help") {
         std::cout << "Gamma Installer " << version << '\n'
                   << "Usage: gamma-installer [--version] [--help] [--detect-runtime]"
-                     " [--inspect-source PATH]\n";
+                     " [--inspect-source PATH] [--identify-distro DIR]\n";
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--detect-runtime") {
@@ -31,11 +32,11 @@ int main(int argc, char* argv[]) {
     if (argc > 2 && std::string_view(argv[1]) == "--identify-distro") {
         const gamma::LinuxSourceProbe probe;
         const auto profile = gamma::identifyDistribution(probe, argv[2]);
-        std::cout << "Distribution: " << gamma::toString(profile.distribution) << '\\n'
-                  << "Family: " << (profile.family.empty() ? "unknown" : profile.family) << '\\n'
+        std::cout << "Distribution: " << gamma::toString(profile.distribution) << '\n'
+                  << "Family: " << (profile.family.empty() ? "unknown" : profile.family) << '\n'
                   << "Confidence: " << profile.confidence << "%\\n"
                   << "Evidence:\\n";
-        for (const auto& item : profile.evidence) std::cout << "  - " << item << '\\n';
+        for (const auto& item : profile.evidence) std::cout << "  - " << item << '\n';
         return profile.recognized() ? 0 : 2;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--inspect-source") {
@@ -53,6 +54,7 @@ int main(int argc, char* argv[]) {
               << "Independent Linux Installation Framework\n"
               << "Runtime detection: available (--detect-runtime)\n"
               << "Source inspection: available (--inspect-source PATH)\n"
+              << "Distribution adapters: Debian, Ubuntu, Arch Linux, Fedora (--identify-distro DIR)\n"
               << "Mode: read-only; no disk changes\n";
     return 0;
 }
