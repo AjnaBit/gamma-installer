@@ -1,17 +1,15 @@
 #pragma once
-
 #include "gamma/source/source.hpp"
-
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
 namespace gamma {
-
-enum class Distribution { Unknown, Debian, Ubuntu, ArchLinux, Fedora };
-
+enum class Distribution {
+    Unknown, Debian, Ubuntu, ArchLinux, Fedora, Alpine, VoidLinux,
+    OpenSUSE, Gentoo, NixOS
+};
 [[nodiscard]] const char* toString(Distribution distribution) noexcept;
-
 struct DistributionProfile {
     Distribution distribution{Distribution::Unknown};
     std::string family;
@@ -21,8 +19,6 @@ struct DistributionProfile {
         return distribution != Distribution::Unknown;
     }
 };
-
-// Adapters identify extracted source trees only. They never mount or modify media.
 class DistributionAdapter {
 public:
     virtual ~DistributionAdapter() = default;
@@ -30,7 +26,6 @@ public:
     [[nodiscard]] virtual DistributionProfile inspect(
         const SourceProbe& probe, std::string_view root) const = 0;
 };
-
 class DistributionRegistry {
 public:
     DistributionRegistry();
@@ -39,8 +34,6 @@ public:
 private:
     std::vector<std::unique_ptr<DistributionAdapter>> adapters_;
 };
-
 [[nodiscard]] DistributionProfile identifyDistribution(
     const SourceProbe& probe, std::string_view root);
-
 } // namespace gamma

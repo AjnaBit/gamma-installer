@@ -1,99 +1,102 @@
 # Gamma Installer
 
-Independent, lightweight and extensible Linux installation framework.
+**One Core. Multiple Native Bootstrap Backends. No Distro Lock-in.**
 
-**One Core. Multiple Runtime Environments. Zero Distro Lock-in.**
+Gamma Installer is an independent C++20 Linux base-system bootstrap framework. Version **1.0.0** adds a safe planning/execution layer around distribution-native tools and expands installed-system detection.
 
-## Project principles
+## v1.0.0 capabilities
 
-- Distribution-independent core shared across runtime environments.
-- Early Boot / initramfs, Live Session, installed Linux, and recovery targets.
-- ISO-image and extracted-source directory inspection.
-- Optional distribution adapters for Debian, Ubuntu, Arch Linux, and Fedora.
-- No mandatory systemd, package manager, or desktop-environment dependency.
+### Native bootstrap backends
 
-## v0.6.0 — Real QEMU Guest Integration Matrix
+| Distribution | Native tool | Status |
+|---|---|---|
+| Debian | \`debootstrap\` | Base root bootstrap |
+| Ubuntu | \`debootstrap\` | Base root bootstrap |
+| Arch Linux | \`pacstrap\` | Base + kernel + firmware bootstrap |
+| Fedora | \`dnf --installroot\` | Core group bootstrap |
+| Alpine Linux | \`apk --root\` | \`alpine-base\` bootstrap |
+| Void Linux | \`xbps-install -r\` | \`base-system\` bootstrap |
 
-Version 0.6.0 adds automated boot-and-test coverage using real QEMU virtual machines:
+Installed-system identification also recognizes openSUSE, Gentoo and NixOS. These three are **not** bootstrap backends yet; recognition is not a claim of installability.
 
-- Debian 13, Ubuntu 24.04 LTS, Arch Linux cloud image, and Fedora 45.
-- Each matrix job boots a disposable cloud guest and waits for SSH readiness.
-- The guest installs its native build dependencies, checks out the exact workflow commit, builds Gamma Installer, and runs the full CTest suite.
-- The existing guest helper verifies `InstalledSystem` runtime detection and the expected distribution identity.
-- QEMU serial output and guest test logs are uploaded as per-distribution artifacts.
-- KVM is used when available; otherwise QEMU falls back to TCG software emulation.
+### Safety model
 
-**Scope:** v0.6.0's automated VM matrix validates installed cloud guests. It does not yet validate Live ISO boot, EarlyBoot/initramfs, Recovery, UEFI/BIOS combinations, or every release/architecture. Those remain separate test targets. A green matrix is evidence for the exact image versions used by that workflow, not a universal compatibility guarantee.
+- \`--plan-bootstrap\` is read-only and prints the native command plan.
+- Execution is a separate \`--execute-bootstrap\` operation.
+- Execution requires root, an existing empty target directory, an exact mounted filesystem, and \`--confirm-target\` matching the canonical path.
+- Native tools are invoked with argument vectors via \`execvp\`; no shell command string is evaluated.
+- Gamma Installer does not partition, format, mount, or select disks.
+- It never runs a bootstrap into the host root directory.
+- Package and release values are validated before they are passed to native tools.
 
-## v0.5.0 — Runtime Detection Hardening
+**Important scope boundary:** v1.0.0 bootstraps a base root filesystem on a filesystem that the operator has already prepared and mounted. It does **not** yet create partitions/filesystems, configure a complete user account/network/fstab, create initramfs, or install/configure a bootloader. A successful bootstrap is not yet a bootable installation.
 
-Version 0.5.0 improves runtime marker handling:
+## Build
 
-- Uses filesystem metadata to detect both files and directories, replacing a fixed list of directory markers.
-- Keeps recovery and initramfs precedence over live and installed markers.
-- Recognizes installed-system release metadata at either /etc/os-release or /usr/lib/os-release.
-- Adds a regression test for the /usr/lib/os-release fallback.
-- Fixes newline formatting in the distribution-identification CLI.
-- Unknown environments remain unknown instead of being guessed.
+Requirements: Linux, CMake 3.16+, a C++20 compiler.
 
-This does not establish compatibility with every live distribution. Slax and Tiny Core family detection still need evidence from their actual booted environments.
-
-## v0.4.0 — Distribution Adapter Layer
-
-Version 0.4.0 introduces an optional adapter registry that identifies known distributions from extracted source directories and installed system roots:
-
-- Debian: `.disk/info` or stable repository metadata.
-- Ubuntu: Casper filesystem/manifest markers.
-- Arch Linux: ArchISO root filesystem markers (x86_64 and aarch64).
-- Fedora: Anaconda install image or `.treeinfo`.
-- Explicit confidence and evidence in the adapter result.
-- Specific Ubuntu detection takes precedence over generic Debian-family metadata.
-
-Adapters are isolated from the core and use the existing injectable, read-only `SourceProbe`. Extracted sources are identified by distribution-specific layout markers; installed or live systems can be identified through an exact `ID` value in `/etc/os-release`. They do not mount ISO images, inspect block devices, install packages, or alter disks. ISO files must be extracted or made available by a separate source-access layer before directory adapters can identify their distribution.
-
-Marker-based recognition is heuristic and release-dependent. It does not establish that a source is complete, authentic, safe, or installable. Unknown layouts remain unknown rather than being guessed.
-
-## Build and test
-
-Requirements: CMake 3.16+ and a C++20 compiler.
-
-```sh
+\`\`\`sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
-```
+\`\`\`
 
-Run:
+## Usage
 
-```sh
-./build/gamma-installer --version
+List the native bootstrap backends:
+
+\`\`\`sh
+./build/gamma-installer --list-backends
+\`\`\`
+
+Generate a read-only plan. The target must already exist and be empty, but does not need to be mounted for planning:
+
+\`\`\`sh
+mkdir -p /mnt/gamma-root
+./build/gamma-installer --plan-bootstrap \\
+  --distro debian --release trixie --target /mnt/gamma-root
+\`\`\`
+
+Examples of release identifiers: Debian \`trixie\`, Ubuntu \`noble\`, Fedora release number such as \`42\`, Alpine branch such as \`v3.23\`. Use a release supported by the selected native tool and its repositories.
+
+Execute only after the target filesystem has been partitioned, formatted and mounted manually:
+
+\`\`\`sh
+sudo ./build/gamma-installer --execute-bootstrap \\
+  --distro debian --release trixie \\
+  --target /mnt/gamma-root \\
+  --confirm-target /mnt/gamma-root
+\`\`\`
+
+The confirmation must match the canonical target path printed by the plan. If the path resolves differently, execution is refused.
+
+Optional package names can be repeated with \`--package NAME\`. A custom repository can be supplied with \`--repository URL\` for Debian, Ubuntu, Alpine and Void. Arch and Fedora intentionally use the host's native mirror/repository configuration in this initial backend set.
+
+## Existing diagnostics
+
+\`\`\`sh
 ./build/gamma-installer --detect-runtime
 ./build/gamma-installer --inspect-source /path/to/source
-./build/gamma-installer --identify-distro /path/to/extracted/source
-```
+./build/gamma-installer --identify-distro /path/to/extracted/root
+\`\`\`
 
-## VM integration
+Detection supports Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo and NixOS.
 
-The CI workflow runs two layers:
+## Upstream installation methods
 
-1. Native Linux x86_64 build and unit tests.
-2. A four-distribution QEMU cloud-guest matrix (Debian, Ubuntu, Arch Linux, Fedora).
+- Debian/Ubuntu: [debootstrap manual](https://manpages.debian.org/trixie/debootstrap/debootstrap.8.en.html)
+- Arch: [pacstrap manual](https://man.archlinux.org/man/pacstrap.8)
+- Fedora: [DNF command reference](https://dnf.readthedocs.io/en/latest/command_ref.html)
+- Alpine: [apk documentation](https://docs.alpinelinux.org/apk.html)
+- Void: [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html)
+- openSUSE: [Agama CLI reference](https://agama-project.github.io/docs/user/reference/cli) — detection only until native integration is added.
+- Gentoo: [Gentoo installation handbook](https://wiki.gentoo.org/wiki/Handbook:AMD64/Full/Installation/en) — detection only until verified Stage 3 integration is added.
+- NixOS: [NixOS manual](https://nixos.org/manual/nixos/stable/) — detection only until native integration is added.
 
-See [tests/vm/README.md](tests/vm/README.md) for the automated scope and manual Live/Recovery test plan. VM jobs use disposable virtual disks and do not attach or modify host disks.
+## Contributing
 
-## Runtime targets
-
-1. Early Boot / initramfs
-2. Linux Live Session
-3. Installed Linux
-4. Recovery environments
-
-Runtime-specific integration and dependency packaging remain separate; a normal dynamically linked executable is not automatically suitable for every initramfs.
-
-## Safety and limitations
-
-Gamma Installer remains read-only with respect to the guest's installation targets. Source inspection reads a small ISO signature and checks known directory paths. Distribution adapters inspect marker paths in extracted directories only. The VM CI provisions disposable virtual disks for test guests; it does not partition, format, mount, or install to a host physical disk.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ADDING_A_DISTRIBUTION.md](docs/ADDING_A_DISTRIBUTION.md). New support is not advertised as stable until it has unit tests and a disposable-VM bootstrap test.
 
 ## License
 
-GPL-3.0-or-later. The `LICENSE` file contains the full GNU GPL version 3 text.
+GPL-3.0-or-later. See [LICENSE](LICENSE).

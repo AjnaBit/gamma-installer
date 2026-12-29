@@ -1,0 +1,71 @@
+#include "gamma/install/bootstrap.hpp"
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <unistd.h>
+namespace fs = std::filesystem;
+namespace {
+bool check(bool ok, const char* name) {
+    std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << '\n';
+    return ok;
+}
+gamma::BootstrapRequest requestFor(const fs::path& target, std::string distro, std::string release = {}) {
+    gamma::BootstrapRequest request;
+    request.distribution = std::move(distro);
+    request.release = std::move(release);
+    request.targetRoot = target.string();
+    return request;
+}
+}
+int main() {
+    const auto root = fs::temp_directory_path() / ("gamma-bootstrap-tests-" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    if (ec) return 2;
+    int failures = 0;
+    std::string error;
+    const std::vector<std::pair<std::string, std::string>> supported = {
+        {"debian", "trixie"}, {"ubuntu", "noble"}, {"arch", ""},
+        {"fedora", "42"}, {"alpine", "v3.23"}, {"void", ""}
+    };
+    for (const auto& [distro, release] : supported) {
+        const auto target = root / distro;
+        fs::create_directories(target, ec);
+        auto plan = gamma::createBootstrapPlan(requestFor(target, distro, release), error);
+        failures += !check(plan.has_value(), (distro + " backend creates a plan").c_str());
+        if (plan) {
+            failures += !check(!plan->commands.empty(), (distro + " has a native command").c_str());
+            failures += !check(plan->targetRoot == fs::canonical(target).string(),
+                               (distro + " target canonicalized").c_str());
+        }
+    }
+    auto debian = requestFor(root / "debian", "debian", "trixie");
+    debian.packages = {"vim", "openssh-server"};
+    auto packagePlan = gamma::createBootstrapPlan(debian, error);
+    failures += !check(packagePlan && packagePlan->commands.front().arguments.size() > 5,
+                       "optional packages represented in plan");
+    auto missingRelease = requestFor(root / "bad-release", "debian");
+    fs::create_directories(root / "bad-release", ec);
+    failures += !check(!gamma::createBootstrapPlan(missingRelease, error), "required release validation");
+    auto unknown = requestFor(root / "unknown", "opensuse", "tumbleweed");
+    fs::create_directories(root / "unknown", ec);
+    failures += !check(!gamma::createBootstrapPlan(unknown, error), "detection does not imply install backend");
+    auto badRelease = requestFor(root / "bad-release-token", "fedora", "42;touch");
+    fs::create_directories(root / "bad-release-token", ec);
+    failures += !check(!gamma::createBootstrapPlan(badRelease, error), "unsafe release token rejected");
+    auto badPackage = requestFor(root / "bad-package", "arch");
+    fs::create_directories(root / "bad-package", ec);
+    badPackage.packages = {"--root=/"};
+    failures += !check(!gamma::createBootstrapPlan(badPackage, error), "option-like package name rejected");
+    auto badRepository = requestFor(root / "bad-repository", "void");
+    fs::create_directories(root / "bad-repository", ec);
+    badRepository.repository = "file:///etc";
+    failures += !check(!gamma::createBootstrapPlan(badRepository, error), "non-http repository rejected");
+    auto relative = requestFor(root / "debian", "debian", "trixie");
+    relative.targetRoot = "relative/path";
+    failures += !check(!gamma::createBootstrapPlan(relative, error), "relative target rejected");
+    fs::remove_all(root, ec);
+    return failures == 0 ? 0 : 1;
+}

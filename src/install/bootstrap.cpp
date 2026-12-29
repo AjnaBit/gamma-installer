@@ -1,0 +1,332 @@
+#include "gamma/install/bootstrap.hpp"
+#include <algorithm>
+#include <cerrno>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <sys/types.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+namespace gamma {
+namespace fs = std::filesystem;
+namespace {
+std::string lower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return value;
+}
+bool safeToken(std::string_view value, bool allowColon = false) {
+    if (value.empty() || value.size() > 128 || value.front() == '-') return false;
+    for (const unsigned char c : value)
+        if (!(std::isalnum(c) || c == '_' || c == '-' || c == '.' ||
+              c == '+' || c == '@' || (allowColon && c == ':'))) return false;
+    return true;
+}
+bool safeUrl(std::string_view value) {
+    if (value.size() > 2048 ||
+        !(value.starts_with("https://") || value.starts_with("http://"))) return false;
+    for (const unsigned char c : value)
+        if (std::isspace(c) || std::iscntrl(c) || c == '\'' || c == '"' ) return false;
+    return true;
+}
+std::string hostMachine() {
+    utsname info{};
+    return uname(&info) == 0 ? info.machine : "unknown";
+}
+std::string debianArchitecture() {
+    const auto machine = hostMachine();
+    if (machine == "x86_64") return "amd64";
+    if (machine == "aarch64") return "arm64";
+    if (machine == "i386" || machine == "i486" || machine == "i586" || machine == "i686") return "i386";
+    if (machine == "armv7l" || machine == "armv8l") return "armhf";
+    return {};
+}
+bool directoryIsEmpty(const fs::path& path, std::string& error) {
+    std::error_code ec;
+    for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().string();
+        if (name == "lost+found" && it->is_directory(ec)) continue;
+        error = "Target must be empty (only an ext filesystem's lost+found is allowed). Found: " + name;
+        return false;
+    }
+    if (ec) { error = "Cannot inspect target directory: " + ec.message(); return false; }
+    return true;
+}
+std::optional<std::string> canonicalDirectory(std::string_view value, std::string& error) {
+    if (value.empty()) { error = "Target path is required."; return std::nullopt; }
+    const fs::path input{std::string(value)};
+    if (!input.is_absolute()) { error = "Target path must be absolute."; return std::nullopt; }
+    std::error_code ec;
+    const auto status = fs::symlink_status(input, ec);
+    if (ec || fs::is_symlink(status)) {
+        error = "Target path must exist and must not itself be a symbolic link.";
+        return std::nullopt;
+    }
+    const auto canonical = fs::canonical(input, ec);
+    if (ec || !fs::is_directory(canonical, ec) || ec) {
+        error = "Target must be an existing directory."; return std::nullopt;
+    }
+    if (canonical == canonical.root_path()) {
+        error = "Refusing to use the host root directory as an installation target.";
+        return std::nullopt;
+    }
+    if (!directoryIsEmpty(canonical, error)) return std::nullopt;
+    return canonical.string();
+}
+std::string defaultRepository(std::string_view distro, std::string_view release) {
+    if (distro == "debian") return "https://deb.debian.org/debian";
+    if (distro == "ubuntu")
+        return hostMachine() == "aarch64" ? "https://ports.ubuntu.com/ubuntu-ports"
+                                          : "https://archive.ubuntu.com/ubuntu";
+    if (distro == "alpine")
+        return "https://dl-cdn.alpinelinux.org/alpine/" + std::string(release) + "/main";
+    if (distro == "void") return "https://repo-default.voidlinux.org/current";
+    return {};
+}
+class FunctionBackend final : public BootstrapBackend {
+public:
+    using Builder = std::function<std::optional<BootstrapPlan>(const BootstrapRequest&, std::string&)>;
+    FunctionBackend(std::string id, Builder builder) : id_(std::move(id)), builder_(std::move(builder)) {}
+    std::string_view id() const noexcept override { return id_; }
+    std::optional<BootstrapPlan> makePlan(const BootstrapRequest& request, std::string& error) const override {
+        return builder_(request, error);
+    }
+private:
+    std::string id_;
+    Builder builder_;
+};
+std::optional<BootstrapPlan> makeNativePlan(
+    const BootstrapRequest& request, std::string_view distro, std::string& error) {
+    const auto target = canonicalDirectory(request.targetRoot, error);
+    if (!target) return std::nullopt;
+    const bool needsRelease = distro == "debian" || distro == "ubuntu" ||
+                              distro == "fedora" || distro == "alpine";
+    if (needsRelease && !safeToken(request.release)) {
+        error = "A valid --release value is required for " + std::string(distro) + ".";
+        return std::nullopt;
+    }
+    if (!request.release.empty() && !safeToken(request.release)) {
+        error = "Release must contain only letters, digits, dot, underscore, or hyphen.";
+        return std::nullopt;
+    }
+    for (const auto& package : request.packages) {
+        if (!safeToken(package, true)) { error = "Invalid package name: " + package; return std::nullopt; }
+    }
+    const auto repository = request.repository.empty()
+        ? defaultRepository(distro, request.release) : request.repository;
+    if (!repository.empty() && !safeUrl(repository)) {
+        error = "Repository must be an http:// or https:// URL without whitespace or quotes.";
+        return std::nullopt;
+    }
+    BootstrapPlan plan;
+    plan.distribution = std::string(distro);
+    plan.targetRoot = *target;
+    plan.notes = {
+        "This stage bootstraps a base root filesystem into an already-mounted target.",
+        "It does not partition, format, mount, configure users/fstab, or install a bootloader.",
+        "The target must be an empty mount point when execution is requested."
+    };
+    if (distro == "debian" || distro == "ubuntu") {
+        const auto arch = debianArchitecture();
+        if (arch.empty()) { error = "Unsupported host architecture for debootstrap: " + hostMachine(); return std::nullopt; }
+        plan.backend = "debootstrap";
+        BootstrapCommand command{"debootstrap", {"--arch=" + arch, "--variant=minbase"}, "Bootstrap the minimal Debian-family base system."};
+        if (!request.packages.empty()) {
+            std::string include = "--include=";
+            for (std::size_t i = 0; i < request.packages.size(); ++i) {
+                if (i) include += ',';
+                include += request.packages[i];
+            }
+            command.arguments.push_back(std::move(include));
+        }
+        command.arguments.insert(command.arguments.end(), {request.release, *target, repository});
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("Target architecture follows the running host; cross-architecture installs are not enabled.");
+    } else if (distro == "arch") {
+        if (!request.repository.empty()) {
+            error = "Arch uses the host pacman mirror configuration; repository override is not supported.";
+            return std::nullopt;
+        }
+        plan.backend = "pacstrap";
+        BootstrapCommand command{"pacstrap", {"-K", *target, "base", "linux", "linux-firmware"},
+                                 "Install the Arch base system and Linux kernel."};
+        command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("Arch uses the host pacman mirror configuration and native host architecture.");
+    } else if (distro == "fedora") {
+        if (!request.repository.empty()) {
+            error = "Fedora uses host DNF repository configuration; repository override is not supported.";
+            return std::nullopt;
+        }
+        plan.backend = "dnf --installroot";
+        BootstrapCommand command{"dnf", {"-y", "--installroot=" + *target,
+            "--releasever=" + request.release, "--setopt=install_weak_deps=False",
+            "install", "@core"}, "Install Fedora's Core package group into the target root."};
+        command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("DNF uses the host's configured repositories and native architecture.");
+    } else if (distro == "alpine") {
+        plan.backend = "apk --root";
+        BootstrapCommand command{"apk", {"--root", *target, "--initdb", "--repository",
+            repository, "add", "alpine-base"}, "Initialize the Alpine root and install alpine-base."};
+        command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("Use a matching Alpine vX.Y release branch in the repository URL.");
+    } else if (distro == "void") {
+        plan.backend = "xbps-install";
+        BootstrapCommand command{"xbps-install", {"-S", "-R", repository, "-r", *target,
+            "base-system"}, "Install Void's base-system metapackage into the target root."};
+        if (hostMachine() == "aarch64") command.arguments.push_back("linux");
+        command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("XBPS bootstrap requires xbps-install on the live host and a repository matching target libc/architecture.");
+    } else {
+        error = "No bootstrap backend is registered for: " + std::string(distro);
+        return std::nullopt;
+    }
+    return plan;
+}
+std::string unescapeMountField(std::string value) {
+    const std::pair<std::string, std::string> replacements[] = {
+        {"\\040", " "}, {"\\011", "\t"}, {"\\012", "\n"}, {"\\134", "\\"}
+    };
+    for (const auto& [from, to] : replacements) {
+        std::size_t pos = 0;
+        while ((pos = value.find(from, pos)) != std::string::npos) {
+            value.replace(pos, from.size(), to); pos += to.size();
+        }
+    }
+    return value;
+}
+bool isExactMountPoint(const std::string& target) {
+    std::ifstream input("/proc/self/mountinfo");
+    std::string line;
+    while (std::getline(input, line)) {
+        std::istringstream fields(line);
+        std::string field;
+        for (int i = 0; i < 5 && fields >> field; ++i)
+            if (i == 4 && unescapeMountField(field) == target) return true;
+    }
+    return false;
+}
+int runCommand(const BootstrapCommand& command) {
+    const pid_t child = fork();
+    if (child < 0) { std::cerr << "fork failed: " << errno << '\n'; return 125; }
+    if (child == 0) {
+        std::vector<char*> argv;
+        argv.reserve(command.arguments.size() + 2);
+        argv.push_back(const_cast<char*>(command.executable.c_str()));
+        for (const auto& argument : command.arguments) argv.push_back(const_cast<char*>(argument.c_str()));
+        argv.push_back(nullptr);
+        execvp(command.executable.c_str(), argv.data());
+        std::cerr << "Cannot execute " << command.executable << ": " << errno << '\n';
+        _exit(errno == ENOENT ? 127 : 126);
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        std::cerr << "waitpid failed: " << errno << '\n'; return 125;
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 125;
+}
+std::string quoteForDisplay(std::string_view value) {
+    if (!value.empty() && value.find_first_of(" \t\n'\"\\$()") == std::string_view::npos)
+        return std::string(value);
+    std::string result = "'";
+    for (const char c : value) {
+        if (c == '\'') result += "'\\''";
+        else result += c;
+    }
+    return result + "'";
+}
+} // namespace
+
+bool BootstrapRegistry::registerBackend(std::unique_ptr<BootstrapBackend> backend) {
+    if (!backend || backend->id().empty() || find(backend->id())) return false;
+    backends_.push_back(std::move(backend));
+    return true;
+}
+const BootstrapBackend* BootstrapRegistry::find(std::string_view id) const noexcept {
+    const auto wanted = lower(std::string(id));
+    for (const auto& backend : backends_)
+        if (lower(std::string(backend->id())) == wanted) return backend.get();
+    return nullptr;
+}
+std::vector<std::string> BootstrapRegistry::ids() const {
+    std::vector<std::string> result;
+    for (const auto& backend : backends_) result.emplace_back(backend->id());
+    return result;
+}
+BootstrapRegistry makeDefaultBootstrapRegistry() {
+    BootstrapRegistry registry;
+    const auto add = [&registry](const std::string& id) {
+        registry.registerBackend(std::make_unique<FunctionBackend>(
+            id, [id](const BootstrapRequest& request, std::string& error) {
+                return makeNativePlan(request, id, error);
+            }));
+    };
+    for (const std::string id : {"debian", "ubuntu", "arch", "fedora", "alpine", "void"}) add(id);
+    return registry;
+}
+std::optional<BootstrapPlan> createBootstrapPlan(
+    const BootstrapRequest& request, std::string& error) {
+    const auto registry = makeDefaultBootstrapRegistry();
+    const auto* backend = registry.find(request.distribution);
+    if (!backend) {
+        error = "Unsupported distribution. Available backends: debian, ubuntu, arch, fedora, alpine, void.";
+        return std::nullopt;
+    }
+    return backend->makePlan(request, error);
+}
+std::string renderBootstrapCommand(const BootstrapCommand& command) {
+    std::string result = quoteForDisplay(command.executable);
+    for (const auto& argument : command.arguments) result += " " + quoteForDisplay(argument);
+    return result;
+}
+bool validateBootstrapTarget(
+    std::string_view target, std::string& canonicalTarget, std::string& error) {
+    const auto canonical = canonicalDirectory(target, error);
+    if (!canonical) return false;
+    canonicalTarget = *canonical;
+    return true;
+}
+int executeBootstrapPlan(
+    const BootstrapPlan& plan, std::string_view confirmation, std::string& error) {
+    if (geteuid() != 0) { error = "Execution requires root privileges. Use read-only plan mode first."; return 2; }
+    std::string canonical;
+    if (!validateBootstrapTarget(plan.targetRoot, canonical, error)) return 2;
+    if (canonical != plan.targetRoot) { error = "Target path changed after planning. Rebuild the plan."; return 2; }
+    if (confirmation != canonical) {
+        error = "Confirmation mismatch. Pass --confirm-target with this exact path: " + canonical;
+        return 2;
+    }
+    if (!isExactMountPoint(canonical)) {
+        error = "Target is not an exact mount point. Mount the intended empty filesystem first.";
+        return 2;
+    }
+    if (plan.commands.empty()) { error = "Bootstrap plan contains no commands."; return 2; }
+    std::string emptyError;
+    if (!directoryIsEmpty(canonical, emptyError)) { error = emptyError; return 2; }
+    for (const auto& command : plan.commands) {
+        std::cout << "[Gamma Installer] " << command.purpose << '\n'
+                  << "[Gamma Installer] Running: " << renderBootstrapCommand(command) << '\n';
+        const int status = runCommand(command);
+        if (status != 0) {
+            error = "Bootstrap command failed with exit status " + std::to_string(status) +
+                    ": " + command.executable;
+            return status;
+        }
+    }
+    return 0;
+}
+} // namespace gamma
