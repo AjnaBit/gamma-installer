@@ -554,7 +554,9 @@ void finalizeSystem() {
         std::cout << "  " << command.purpose << "\n  $ "
                   << gamma::renderFinalizeCommand(command) << '\n';
 
-    std::cout << "\nWARNING: this writes the target system and installs a bootloader.\n";
+    std::cout << "\nThe administrator password will be requested securely by passwd during setup.\n"
+              << "It is not saved in installer files or command arguments.\n"
+              << "\nWARNING: this writes the target system and installs a bootloader.\n";
     const std::string confirmation = ask("Type exactly \"" + plan->confirmation + "\" to proceed: ");
     const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
     if (status != 0) {
@@ -592,22 +594,22 @@ int runWizard() {
     for (;;) {
         heading();
         std::cout
-            << "  1. Netinstall / base-system bootstrap\n"
-            << "  2. Manual disk partitioning (cfdisk)\n"
-            << "  3. Format and mount target partitions\n"
-            << "  4. Inspect ISO or mounted installation media\n"
-            << "  5. Runtime and tool diagnostics\n"
-            << "  6. Complete an existing base-system deployment\n"
+            << "  1. Partition disk (cfdisk)\n"
+            << "  2. Format and mount partitions\n"
+            << "  3. Install base system (Netinstall)\n"
+            << "  4. Configure user, keyboard and boot\n"
+            << "  5. Inspect ISO or installation media\n"
+            << "  6. Runtime and tool diagnostics\n"
             << "  0. Exit\n\n";
         const std::string choice = ask("gamma-installer> ");
         std::cout << '\n';
         if (choice == "0" || choice == "q" || choice == "Q") return 0;
-        if (choice == "1") bootstrap();
-        else if (choice == "2") openCfdisk();
-        else if (choice == "3") prepareStorage();
-        else if (choice == "4") inspectSource();
-        else if (choice == "5") diagnostics();
-        else if (choice == "6") finalizeSystem();
+        if (choice == "1") openCfdisk();
+        else if (choice == "2") prepareStorage();
+        else if (choice == "3") bootstrap();
+        else if (choice == "4") finalizeSystem();
+        else if (choice == "5") inspectSource();
+        else if (choice == "6") diagnostics();
         else std::cout << "Unknown option.\n";
         (void)ask("\nPress Enter to return to the main menu...");
         std::cout << "\n";
