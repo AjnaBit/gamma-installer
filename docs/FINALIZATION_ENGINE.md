@@ -40,3 +40,10 @@ Do not label a distribution fully supported until CI installs it to a disposable
 
 
 Alpine's bootloader packages are architecture-specific subpackages of GRUB: the x86_64 live-finalizer selects `grub-efi` for UEFI and `grub-bios` for BIOS. Initramfs generation uses the target's `/etc/mkinitfs/mkinitfs.conf` with `mkinitfs -c ... -b /`. See the [Alpine package index for grub-bios](https://pkgs.alpinelinux.org/package/edge/main/x86_64/grub-bios) and [grub-efi](https://pkgs.alpinelinux.org/package/edge/main/x86_64/grub-efi). Void UEFI uses the `grub-x86_64-efi` package documented in the [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html).
+
+
+## User account and keyboard
+
+The finalization wizard asks for an optional full name, a login name, keyboard layout, layout-switch shortcut, and timezone. The account is created in the target system and added to the distribution's administrative group (`sudo` on Debian/Ubuntu, `wheel` on Arch/Fedora/Alpine/Void). The password is entered twice by the distribution's `passwd` tool in the interactive terminal; it is never stored in the plan, a config file, or command-line arguments.
+
+Supported quick keyboard choices in the TUI are US (`us`), French (`fr`), Arabic (`ara`), German (`de`) and Spanish (`es`). The selected XKB layout and optional variant are written to `/etc/X11/xorg.conf.d/00-keyboard.conf`. Debian and Ubuntu also receive `/etc/default/keyboard`. The default language-switch shortcut is Alt+Shift; Ctrl+Shift, Super+Space and no shortcut are also available. This configures XKB/X11; a separate virtual-console keymap selector is not yet exposed.

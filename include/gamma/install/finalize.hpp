@@ -21,7 +21,11 @@ struct FinalizeRequest {
     std::string espMount{"/boot/efi"};
     std::string bootDisk;
     std::string hostname{"gamma"};
+    std::string fullName;
     std::string username{"user"};
+    std::string keyboardLayout{"us"};
+    std::string keyboardVariant;
+    std::string keyboardToggle{"grp:alt_shift_toggle"};
     std::string timezone{"Etc/UTC"};
     FirmwareMode firmware{FirmwareMode::Uefi};
 };
@@ -37,6 +41,7 @@ struct FinalizePlan {
     std::string canonicalTarget;
     std::string confirmation;
     std::string fstab;
+    std::string keyboardConfig;
     std::vector<FinalizeCommand> commands;
     std::vector<std::string> notes;
 };

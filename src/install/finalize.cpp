@@ -41,6 +41,14 @@ bool validUuid(std::string_view value) {
     return hasHex;
 }
 
+bool validHumanName(std::string_view value) {
+    if (value.size() > 80) return false;
+    for (const unsigned char c : value) {
+        if (!(std::isalnum(c) || c == ' ' || c == '-' || c == '_' || c == '.' || c == '\'')) return false;
+    }
+    return true;
+}
+
 bool validTimezone(std::string_view value) {
     if (value.empty() || value.size() > 128 || value.front() == '/' ||
         value.find("..") != std::string_view::npos) return false;
@@ -449,6 +457,19 @@ std::optional<FinalizePlan> createFinalizePlan(
         error = "Hostname must contain only letters, digits, dots, underscores or hyphens.";
         return std::nullopt;
     }
+    if (!validHumanName(request.fullName)) {
+        error = "Full name may contain letters, spaces, apostrophes, dots, underscores and hyphens (80 characters max).";
+        return std::nullopt;
+    }
+    if (!safeToken(request.keyboardLayout, 16) ||
+        (!request.keyboardVariant.empty() && !safeToken(request.keyboardVariant, 32)) ||
+        (request.keyboardToggle != "grp:alt_shift_toggle" &&
+         request.keyboardToggle != "grp:ctrl_shift_toggle" &&
+         request.keyboardToggle != "grp:win_space_toggle" &&
+         request.keyboardToggle != "none")) {
+        error = "Keyboard layout, variant or toggle is invalid.";
+        return std::nullopt;
+    }
     if (!safeToken(request.username, 32) ||
         !(std::isalpha(static_cast<unsigned char>(request.username.front())) ||
           request.username.front() == '_')) {
@@ -498,6 +519,16 @@ std::optional<FinalizePlan> createFinalizePlan(
     plan.confirmation = "FINALIZE " + *target + " " +
         (request.firmware == FirmwareMode::Bios ? request.bootDisk : "UEFI:" + request.espUuid);
     plan.fstab = fstabMount(request);
+    plan.keyboardConfig =
+        "Section \"InputClass\"\n"
+        "    Identifier \"Gamma keyboard defaults\"\n"
+        "    MatchIsKeyboard \"on\"\n"
+        "    Option \"XkbLayout\" \"" + request.keyboardLayout + "\"\n" +
+        (request.keyboardVariant.empty() ? std::string{} :
+         "    Option \"XkbVariant\" \"" + request.keyboardVariant + "\"\n") +
+        (request.keyboardToggle == "none" ? std::string{} :
+         "    Option \"XkbOptions\" \"" + request.keyboardToggle + "\"\n") +
+        "EndSection\n";
     plan.notes = {
         "The target root and EFI System Partition (if used) must already be formatted and mounted.",
         "The finalizer installs a kernel, initramfs tooling, networking, sudo and GRUB using native distribution tools.",
@@ -511,7 +542,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     if (request.distribution == "debian") {
         chrootAdd(plan.commands, root, {"apt-get", "update"}, "Refresh Debian target package metadata.");
         std::vector<std::string> install{"apt-get", "install", "-y", "systemd-sysv",
-            "linux-image-amd64", "initramfs-tools", "locales", "tzdata", "sudo", "network-manager"};
+            "linux-image-amd64", "initramfs-tools", "locales", "tzdata", "sudo", "network-manager", "xkb-data"};
         install.push_back(uefi ? "grub-efi-amd64" : "grub-pc");
         chrootAdd(plan.commands, root, std::move(install), "Install Debian kernel, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"update-initramfs", "-u", "-k", "all"},
@@ -547,7 +578,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Ubuntu GRUB configuration.");
     } else if (request.distribution == "arch") {
         std::vector<std::string> install{"pacman", "-S", "--noconfirm", "--needed",
-            "linux", "linux-firmware", "mkinitcpio", "tzdata", "networkmanager", "sudo", "grub"};
+            "linux", "linux-firmware", "mkinitcpio", "tzdata", "networkmanager", "sudo", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("efibootmgr");
         chrootAdd(plan.commands, root, std::move(install), "Install Arch kernel, firmware, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"mkinitcpio", "-P"}, "Generate Arch initramfs images.");
@@ -564,7 +595,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     } else if (request.distribution == "fedora") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
             "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "grub2-tools"};
+            "NetworkManager", "sudo", "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
             install.push_back("shim-x64");
@@ -583,7 +614,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Fedora GRUB configuration.");
     } else if (request.distribution == "alpine") {
         std::vector<std::string> install{"--root", root, "add",
-            "linux-lts", "mkinitfs", "tzdata", "networkmanager", "sudo", "grub"};
+            "linux-lts", "mkinitfs", "tzdata", "networkmanager", "sudo", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("grub-efi");
         else install.push_back("grub-bios");
         add(plan.commands, "apk", std::move(install), "Install Alpine kernel, mkinitfs, networking and bootloader packages.");
@@ -602,7 +633,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Alpine GRUB configuration.");
     } else if (request.distribution == "void") {
         std::vector<std::string> install{"-S", "-R", "https://repo-default.voidlinux.org/current",
-            "-r", root, "linux", "dracut", "tzdata", "NetworkManager", "sudo", "grub"};
+            "-r", root, "linux", "dracut", "tzdata", "NetworkManager", "sudo", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("grub-x86_64-efi");
         add(plan.commands, "xbps-install", std::move(install), "Install Void kernel, dracut, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"xbps-reconfigure", "-fa"},
@@ -621,10 +652,10 @@ std::optional<FinalizePlan> createFinalizePlan(
     const std::string group = request.distribution == "debian" ||
         request.distribution == "ubuntu" ? "sudo" : "wheel";
     if (request.distribution == "alpine") {
-        chrootAdd(plan.commands, root, {"adduser", "-D", "-G", "wheel", "-s", "/bin/ash", request.username},
+        chrootAdd(plan.commands, root, {"adduser", "-D", "-G", "wheel", "-s", "/bin/ash", "-g", request.fullName.empty() ? request.username : request.fullName, request.username},
                   "Create the Alpine administrator account.");
     } else {
-        chrootAdd(plan.commands, root, {"useradd", "-m", "-G", group, "-s", "/bin/bash", request.username},
+        chrootAdd(plan.commands, root, {"useradd", "-m", "-G", group, "-s", "/bin/bash", "-c", request.fullName, request.username},
                   "Create the administrator account.");
     }
     chrootAdd(plan.commands, root, {"passwd", request.username},
@@ -801,6 +832,24 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
     const std::string sudoRule = plan.request.distribution == "alpine"
         ? "%" + sudoGroup + " ALL=(ALL) ALL\n"
         : "%" + sudoGroup + " ALL=(ALL:ALL) ALL\n";
+    if (!writeFile(fs::path(plan.canonicalTarget) / "etc/X11/xorg.conf.d/00-keyboard.conf",
+                   plan.keyboardConfig, 0644, fileError)) {
+        error = fileError;
+        return 2;
+    }
+    if (plan.request.distribution == "debian" || plan.request.distribution == "ubuntu") {
+        const std::string keyboardDefaults =
+            "XKBMODEL=\"pc105\"\n"
+            "XKBLAYOUT=\"" + plan.request.keyboardLayout + "\"\n" +
+            "XKBVARIANT=\"" + plan.request.keyboardVariant + "\"\n" +
+            "XKBOPTIONS=\"" + (plan.request.keyboardToggle == "none" ? "" : plan.request.keyboardToggle) + "\"\n"
+            "BACKSPACE=\"guess\"\n";
+        if (!writeFile(fs::path(plan.canonicalTarget) / "etc/default/keyboard",
+                       keyboardDefaults, 0644, fileError)) {
+            error = fileError;
+            return 2;
+        }
+    }
     if (!writeFile(sudoers, sudoRule, 0440, fileError)) {
         error = fileError;
         return 2;

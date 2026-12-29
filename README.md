@@ -118,3 +118,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ADDING_A_DISTRIBUTION.md](docs/
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+
+See [Finalization Engine](docs/FINALIZATION_ENGINE.md) for the supported user-account and keyboard configuration workflow and its limitations.

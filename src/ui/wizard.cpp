@@ -505,8 +505,31 @@ void finalizeSystem() {
 
     request.hostname = ask("Hostname (default gamma): ");
     if (request.hostname.empty()) request.hostname = "gamma";
-    request.username = ask("Administrator username (default user): ");
+    request.fullName = ask("Full name (optional): ");
+    request.username = ask("Username (default user): ");
     if (request.username.empty()) request.username = "user";
+
+    std::cout << "\nKeyboard layout: 1=US, 2=French, 3=Arabic, 4=German, 5=Spanish\n";
+    const std::string layout = ask("Select layout [1-5] (default 1): ");
+    if (layout.empty() || layout == "1") request.keyboardLayout = "us";
+    else if (layout == "2") request.keyboardLayout = "fr";
+    else if (layout == "3") request.keyboardLayout = "ara";
+    else if (layout == "4") request.keyboardLayout = "de";
+    else if (layout == "5") request.keyboardLayout = "es";
+    else {
+        std::cout << "Invalid keyboard layout.\n";
+        return;
+    }
+    std::cout << "Layout switching: 1=Alt+Shift, 2=Ctrl+Shift, 3=Super+Space, 4=None\n";
+    const std::string toggle = ask("Select switch shortcut [1-4] (default 1): ");
+    if (toggle.empty() || toggle == "1") request.keyboardToggle = "grp:alt_shift_toggle";
+    else if (toggle == "2") request.keyboardToggle = "grp:ctrl_shift_toggle";
+    else if (toggle == "3") request.keyboardToggle = "grp:win_space_toggle";
+    else if (toggle == "4") request.keyboardToggle = "none";
+    else {
+        std::cout << "Invalid keyboard shortcut.\n";
+        return;
+    }
     request.timezone = ask("Timezone (default Africa/Algiers): ");
     if (request.timezone.empty()) request.timezone = "Africa/Algiers";
 
@@ -521,9 +544,10 @@ void finalizeSystem() {
               << "Target: " << plan->canonicalTarget << '\n'
               << "Firmware: " << gamma::toString(request.firmware) << '\n'
               << "Hostname: " << request.hostname << '\n'
-              << "Administrator: " << request.username << '\n'
-              << "Timezone: " << request.timezone << "\n\n"
-              << "Generated /etc/fstab:\n" << plan->fstab << '\n';
+              << "Full name: " << (request.fullName.empty() ? "(not set)" : request.fullName) << '\n'
+              << "Username: " << request.username << '\n'
+              << "Keyboard: " << request.keyboardLayout << " (" << request.keyboardToggle << ")\n"
+              << "Timezone: " << request.timezone << "\n\n";
     for (const auto& note : plan->notes) std::cout << " - " << note << '\n';
     std::cout << "\nCommands to execute:\n";
     for (const auto& command : plan->commands)

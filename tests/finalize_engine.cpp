@@ -1,5 +1,6 @@
 #include "gamma/install/finalize.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -24,7 +25,9 @@ gamma::FinalizeRequest requestFor(const fs::path& root, std::string distro) {
         ? "/boot" : "/boot/efi";
     request.bootDisk = "/dev/vda";
     request.hostname = "gamma-test";
+    request.fullName = "Gamma Test User";
     request.username = "tester";
+    request.keyboardLayout = "ara";
     request.timezone = "Africa/Algiers";
     request.firmware = gamma::FirmwareMode::Uefi;
     return request;
@@ -53,6 +56,16 @@ int main() {
                                (std::string(distro) + " fstab includes root UUID").c_str());
             failures += !check(plan->fstab.find(request.espUuid) != std::string::npos,
                                (std::string(distro) + " fstab includes ESP UUID").c_str());
+            failures += !check(plan->keyboardConfig.find("XkbLayout") != std::string::npos &&
+                               plan->keyboardConfig.find("ara") != std::string::npos,
+                               (std::string(distro) + " writes selected Arabic XKB layout").c_str());
+            failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
+                               [&](const gamma::FinalizeCommand& command) {
+                                   const auto rendered = gamma::renderFinalizeCommand(command);
+                                   return rendered.find(request.username) != std::string::npos &&
+                                          rendered.find(request.fullName) != std::string::npos;
+                               }),
+                               (std::string(distro) + " creates named user account").c_str());
             failures += !check(plan->confirmation.rfind("FINALIZE ", 0) == 0,
                                (std::string(distro) + " uses explicit confirmation").c_str());
         }
@@ -79,6 +92,18 @@ int main() {
     invalid = requestFor(base / "debian", "debian");
     invalid.rootFilesystem = "vfat";
     failures += !check(!gamma::createFinalizePlan(invalid, error), "unsupported root filesystem rejected");
+
+    invalid = requestFor(base / "debian", "debian");
+    invalid.keyboardLayout = "../etc/passwd";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "keyboard layout traversal rejected");
+
+    invalid = requestFor(base / "debian", "debian");
+    invalid.keyboardToggle = "arbitrary-option";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "unsupported keyboard toggle rejected");
+
+    invalid = requestFor(base / "debian", "debian");
+    invalid.fullName = "Invalid:Name";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "unsafe full name rejected");
 
     invalid = requestFor(base / "debian", "opensuse");
     failures += !check(!gamma::createFinalizePlan(invalid, error), "detection-only distro cannot finalize");
