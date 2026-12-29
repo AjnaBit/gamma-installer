@@ -2,9 +2,12 @@
 #include "gamma/distro/adapter.hpp"
 #include "gamma/source/source.hpp"
 #include "gamma/install/bootstrap.hpp"
+#include "gamma/ui/wizard.hpp"
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <unistd.h>
+
 namespace {
 constexpr std::string_view version = "1.0.0";
 void printPlan(const gamma::BootstrapPlan& plan) {
@@ -72,6 +75,8 @@ int handleBootstrap(int argc, char* argv[]) {
 void printHelp() {
     std::cout << "Gamma Installer " << version << '\n'
               << "Universal Linux base-system bootstrap framework\n\n"
+              << "Interactive mode:\n"
+              << "  --wizard   Launch the lightweight TTY interface\n\n"
               << "Read-only commands:\n"
               << "  --version\n  --help\n  --list-backends\n  --detect-runtime\n"
               << "  --inspect-source PATH\n  --identify-distro DIR\n\n"
@@ -84,7 +89,12 @@ void printHelp() {
               << "partition, format, mount, configure users/fstab, or install a bootloader.\n";
 }
 }
+
 int main(int argc, char* argv[]) {
+    if (argc == 1 && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO))
+        return gamma::ui::runWizard();
+    if (argc > 1 && std::string_view(argv[1]) == "--wizard")
+        return gamma::ui::runWizard();
     if (argc > 1 && std::string_view(argv[1]) == "--version") {
         std::cout << "Gamma Installer " << version << '\n';
         return 0;
@@ -135,6 +145,7 @@ int main(int argc, char* argv[]) {
     std::cout << "Gamma Installer " << version << '\n'
               << "Independent Universal Linux Bootstrap Framework\n"
               << "Runtime detection: available (--detect-runtime)\n"
+              << "Interactive TUI: available (--wizard)\n"
               << "Source inspection: available (--inspect-source PATH)\n"
               << "Distribution detection: Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo, NixOS\n"
               << "Bootstrap backends: Debian, Ubuntu, Arch, Fedora, Alpine, Void\n"

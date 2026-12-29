@@ -68,3 +68,13 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 ## Acceptance criteria for a complete install
 
 A clean QEMU guest must boot the installer, let the tester select a target disk and distribution, complete the installation, reboot from the target disk without the installation media, reach the installed system, and pass automated checks for root filesystem, fstab, user, network configuration, kernel, initramfs and bootloader. Preserve logs and VM metadata for every matrix entry.
+
+## Current interactive 1.0.0 entry point
+
+The current build includes a lightweight TTY wizard (`--wizard`, also launched automatically when no arguments are supplied from an interactive terminal). It can display runtime diagnostics, inspect ISO 9660 or recognized mounted-media layouts, launch cfdisk against a verified whole-disk block device after exact-path confirmation, and plan/execute the existing native base-system bootstrap backends.
+
+This is a usable **base-bootstrap workflow**, not yet the complete installation acceptance target:
+- cfdisk is an external manual partition editor; Gamma does not format filesystems or mount partitions yet.
+- ISO inspection does not mean that arbitrary ISO media can be consumed as a package source. Local-ISO deployment remains unimplemented.
+- Netinstall bootstraps a base root into an existing empty mounted target; it does not yet configure a full installed system or bootloader.
+- Initramfs runtime detection exists, but a dedicated initramfs image/runtime with all required tools has not yet been built and tested.

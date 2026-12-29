@@ -2,100 +2,115 @@
 
 **One Core. Multiple Native Bootstrap Backends. No Distro Lock-in.**
 
-Gamma Installer is an independent C++20 Linux base-system bootstrap framework. Version **1.0.0** adds a safe planning/execution layer around distribution-native tools and expands installed-system detection.
+Gamma Installer is an independent C++20 Linux installation and base-system bootstrap project. The project remains on the **1.0.0 development line**.
 
-## v1.0.0 capabilities
+## Interactive TUI
 
-### Native bootstrap backends
+Run `sudo ./build/gamma-installer --wizard` from a Linux TTY or Live Session. When launched without arguments from an interactive terminal, the wizard opens automatically.
+
+The lightweight interface has no ncurses dependency and is designed to remain usable in minimal TTY and early-userspace environments when its required host tools are present.
+
+Current TUI functions:
+
+- Show runtime, live-host distribution and architecture.
+- Open `cfdisk` on a verified whole-disk block device after an explicit device-path confirmation.
+- Inspect an ISO 9660 file or a mounted installation-media directory.
+- Plan and execute a native Netinstall/base-system bootstrap for supported backends.
+- Display diagnostics for common storage tools.
+
+The `cfdisk` action edits the partition table only. Filesystem creation and mounting remain manual. ISO inspection currently identifies ISO 9660 or known directory markers; it does **not** yet install a target system from arbitrary local ISO media.
+
+## Native bootstrap backends
 
 | Distribution | Native tool | Status |
 |---|---|---|
-| Debian | \`debootstrap\` | Base root bootstrap |
-| Ubuntu | \`debootstrap\` | Base root bootstrap |
-| Arch Linux | \`pacstrap\` | Base + kernel + firmware bootstrap |
-| Fedora | \`dnf --installroot\` | Core group bootstrap |
-| Alpine Linux | \`apk --root\` | \`alpine-base\` bootstrap |
-| Void Linux | \`xbps-install -r\` | \`base-system\` bootstrap |
+| Debian | `debootstrap` | Base root bootstrap |
+| Ubuntu | `debootstrap` | Base root bootstrap |
+| Arch Linux | `pacstrap` | Base + kernel + firmware bootstrap |
+| Fedora | `dnf --installroot` | Core group bootstrap |
+| Alpine Linux | `apk --root` | `alpine-base` bootstrap |
+| Void Linux | `xbps-install -r` | `base-system` bootstrap |
 
 Installed-system identification also recognizes openSUSE, Gentoo and NixOS. These three are **not** bootstrap backends yet; recognition is not a claim of installability.
 
-### Safety model
+## Safety model
 
-- \`--plan-bootstrap\` is read-only and prints the native command plan.
-- Execution is a separate \`--execute-bootstrap\` operation.
-- Execution requires root, an existing empty target directory, an exact mounted filesystem, and \`--confirm-target\` matching the canonical path.
-- Native tools are invoked with argument vectors via \`execvp\`; no shell command string is evaluated.
-- Gamma Installer does not partition, format, mount, or select disks.
-- It never runs a bootstrap into the host root directory.
-- Package and release values are validated before they are passed to native tools.
+- `--plan-bootstrap` is read-only and prints the native command plan.
+- Execution is a separate `--execute-bootstrap` operation.
+- Execution requires root, an existing empty target directory, an exact mounted filesystem, and `--confirm-target` matching the canonical path.
+- Native tools are invoked with argument vectors via `execvp`; no shell command string is evaluated.
+- Gamma Installer does not automatically select, format or mount a disk.
+- The TUI validates that the cfdisk target is a whole-disk block device and requires the user to type its exact path before launching cfdisk.
+- Package signature verification and upstream TLS defaults are preserved.
 
-**Important scope boundary:** v1.0.0 bootstraps a base root filesystem on a filesystem that the operator has already prepared and mounted. It does **not** yet create partitions/filesystems, configure a complete user account/network/fstab, create initramfs, or install/configure a bootloader. A successful bootstrap is not yet a bootable installation.
+## Important scope boundary
+
+The current 1.0.0 code can prepare and execute a base-system bootstrap into an existing, empty, already-mounted target filesystem. It is **not yet a complete bootable installer**. It does not yet automate filesystem creation/mounting, complete user/locale/network configuration, fstab generation for every distribution, initramfs setup for every distribution, or bootloader installation. A successful bootstrap is not yet a bootable installation.
+
+For the Arch-specific sequence and the remaining native configuration steps, see [docs/ARCH_LINUX_WORKFLOW.md](docs/ARCH_LINUX_WORKFLOW.md). The full staged roadmap is in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md).
 
 ## Build
 
 Requirements: Linux, CMake 3.16+, a C++20 compiler.
 
-\`\`\`sh
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
-\`\`\`
+```
 
 ## Usage
 
-List the native bootstrap backends:
+Launch the TUI:
 
-\`\`\`sh
+```sh
+sudo ./build/gamma-installer --wizard
+```
+
+List native bootstrap backends:
+
+```sh
 ./build/gamma-installer --list-backends
-\`\`\`
+```
 
-Generate a read-only plan. The target must already exist and be empty, but does not need to be mounted for planning:
+Generate a read-only plan (the target must already exist and be empty):
 
-\`\`\`sh
+```sh
 mkdir -p /mnt/gamma-root
-./build/gamma-installer --plan-bootstrap \\
+./build/gamma-installer --plan-bootstrap \
   --distro debian --release trixie --target /mnt/gamma-root
-\`\`\`
-
-Examples of release identifiers: Debian \`trixie\`, Ubuntu \`noble\`, Fedora release number such as \`42\`, Alpine branch such as \`v3.23\`. Use a release supported by the selected native tool and its repositories.
+```
 
 Execute only after the target filesystem has been partitioned, formatted and mounted manually:
 
-\`\`\`sh
-sudo ./build/gamma-installer --execute-bootstrap \\
-  --distro debian --release trixie \\
-  --target /mnt/gamma-root \\
+```sh
+sudo ./build/gamma-installer --execute-bootstrap \
+  --distro debian --release trixie \
+  --target /mnt/gamma-root \
   --confirm-target /mnt/gamma-root
-\`\`\`
+```
 
 The confirmation must match the canonical target path printed by the plan. If the path resolves differently, execution is refused.
 
-Optional package names can be repeated with \`--package NAME\`. A custom repository can be supplied with \`--repository URL\` for Debian, Ubuntu, Alpine and Void. Arch and Fedora intentionally use the host's native mirror/repository configuration in this initial backend set.
+Optional package names can be repeated with `--package NAME`. A custom repository can be supplied with `--repository URL` for Debian, Ubuntu, Alpine and Void. Arch and Fedora intentionally use the host's native mirror/repository configuration.
 
-## Existing diagnostics
+## Diagnostics
 
-\`\`\`sh
+```sh
 ./build/gamma-installer --detect-runtime
 ./build/gamma-installer --inspect-source /path/to/source
 ./build/gamma-installer --identify-distro /path/to/extracted/root
-\`\`\`
+```
 
 Detection supports Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo and NixOS.
 
-## Upstream installation methods
+## Upstream installation references
 
-- Debian/Ubuntu: [debootstrap manual](https://manpages.debian.org/trixie/debootstrap/debootstrap.8.en.html)
-- Arch: [pacstrap manual](https://man.archlinux.org/man/pacstrap.8)
+- Debian/Ubuntu: [debootstrap manual](https://manpages.debian.org/debootstrap)
+- Arch: [ArchWiki Installation guide](https://wiki.archlinux.org/title/Installation_guide), [pacstrap(8)](https://man.archlinux.org/man/pacstrap.8), [GRUB](https://wiki.archlinux.org/title/GRUB)
 - Fedora: [DNF command reference](https://dnf.readthedocs.io/en/latest/command_ref.html)
 - Alpine: [apk documentation](https://docs.alpinelinux.org/apk.html)
 - Void: [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html)
-- openSUSE: [Agama CLI reference](https://agama-project.github.io/docs/user/reference/cli) — detection only until native integration is added.
-- Gentoo: [Gentoo installation handbook](https://wiki.gentoo.org/wiki/Handbook:AMD64/Full/Installation/en) — detection only until verified Stage 3 integration is added.
-- NixOS: [NixOS manual](https://nixos.org/manual/nixos/stable/) — detection only until native integration is added.
-
-## Installation roadmap
-
-The staged plan for VM coverage, storage, base deployment, system configuration, bootloader integration and end-to-end first-boot acceptance is documented in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md). The project remains on the 1.0 development line; the roadmap is not a claim that full-disk installation is already implemented.
 
 ## Contributing
 
