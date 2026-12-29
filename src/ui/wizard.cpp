@@ -2,6 +2,7 @@
 
 #include "gamma/distro/adapter.hpp"
 #include "gamma/install/bootstrap.hpp"
+#include "gamma/install/finalize.hpp"
 #include "gamma/runtime/detector.hpp"
 #include "gamma/source/source.hpp"
 
@@ -9,10 +10,13 @@
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <string>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/sysmacros.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -36,10 +40,10 @@ void heading() {
     if (color) std::cout << purple;
     std::cout
         << "   ____    _    __  __ __  __    _\n"
-        << "  / ___|  / \\  |  \\/  |  \\/  |  / \\\n"
-        << " | |  _  / _ \\ | |\\/| | |\\/| | / _ \\\n"
-        << " | |_| / ___ \\| |  | | |  | |/ ___ \\\n"
-        << "  \\____/_/   \\_\\_|  |_|_|  |_/_/   \\_\\\n";
+        << "  / ___|  / \\  |  \\/  |  \\/  |  / \\n"
+        << " | |  _  / _ \\ | |\\/| | |\\/| | / _ \\n"
+        << " | |_| / ___ \\| |  | | |  | |/ ___ \\n"
+        << "  \\____/_/   \\_\\_|  |_|_|  |_/_/   \\_\\n";
     if (color) std::cout << reset << cyan;
     std::cout << "\n              GAMMA INSTALLER\n"
               << "          One Core. Every Distro.\n";
@@ -53,6 +57,18 @@ std::string ask(const std::string& prompt) {
     std::string value;
     std::getline(std::cin, value);
     return value;
+}
+
+bool commandAvailable(const std::string& name) {
+    const char* path = std::getenv("PATH");
+    if (!path) return false;
+    std::istringstream paths(path);
+    std::string directory;
+    while (std::getline(paths, directory, ':')) {
+        if (directory.empty()) directory = ".";
+        if (access((fs::path(directory) / name).c_str(), X_OK) == 0) return true;
+    }
+    return false;
 }
 
 bool runProgram(const std::vector<std::string>& arguments) {
@@ -170,6 +186,202 @@ void openCfdisk() {
               << "Filesystem creation and mounting are still manual in v1.0.0.\n";
 }
 
+
+bool isMountPoint(const std::string& path) {
+    std::ifstream input("/proc/self/mountinfo");
+    std::string line;
+    while (std::getline(input, line)) {
+        std::istringstream fields(line);
+        std::string id, parent, device, root, mountPath;
+        if (fields >> id >> parent >> device >> root >> mountPath) {
+            if (mountPath == path) return true;
+        }
+    }
+    return false;
+}
+
+bool validatePartition(const std::string& entered, std::string& canonical,
+                       std::string& error) {
+    if (entered.rfind("/dev/", 0) != 0 || entered.find("..") != std::string::npos ||
+        entered.find_first_of(" \t\r\n") != std::string::npos) {
+        error = "Enter a direct /dev partition path.";
+        return false;
+    }
+    std::error_code ec;
+    const auto device = fs::canonical(entered, ec);
+    struct stat st {};
+    if (ec || device.string().rfind("/dev/", 0) != 0 ||
+        stat(device.c_str(), &st) != 0 || !S_ISBLK(st.st_mode)) {
+        error = "Selected path is not an accessible block device.";
+        return false;
+    }
+    if (!fs::exists(fs::path("/sys/class/block") / device.filename() / "partition")) {
+        error = "Select a partition, not the entire disk.";
+        return false;
+    }
+    const std::string majorMinor = std::to_string(major(st.st_rdev)) + ":" +
+                                   std::to_string(minor(st.st_rdev));
+    std::ifstream mounts("/proc/self/mountinfo");
+    std::string line;
+    while (std::getline(mounts, line)) {
+        std::istringstream fields(line);
+        std::string id, parent, mountedDevice;
+        if (fields >> id >> parent >> mountedDevice && mountedDevice == majorMinor) {
+            error = "Selected partition is already mounted. Refusing to format it.";
+            return false;
+        }
+    }
+    canonical = device.string();
+    return true;
+}
+
+bool directoryIsEmpty(const fs::path& path) {
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return !ec;
+    if (!fs::is_directory(path, ec) || ec || fs::is_symlink(fs::symlink_status(path, ec)))
+        return false;
+    return fs::directory_iterator(path, ec) == fs::directory_iterator();
+}
+
+void prepareStorage() {
+    if (geteuid() != 0) {
+        std::cout << "Storage preparation requires root. Start Gamma Installer with sudo.\n";
+        return;
+    }
+
+    std::cout << "\nCurrent block devices and partitions:\n";
+    if (!runProgram({"lsblk", "-rpo", "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT"})) {
+        std::cout << "lsblk is missing or failed.\n";
+        return;
+    }
+
+    std::string error;
+    std::string rootDevice = ask("\nRoot partition device (example /dev/sda2): ");
+    std::string canonicalRoot;
+    if (!validatePartition(rootDevice, canonicalRoot, error)) {
+        std::cout << "Root partition rejected: " << error << '\n';
+        return;
+    }
+
+    const std::string firmware = ask("Firmware layout: 1=UEFI (ESP), 2=BIOS: ");
+    if (firmware != "1" && firmware != "2") {
+        std::cout << "Invalid firmware selection.\n";
+        return;
+    }
+    const bool uefi = firmware == "1";
+
+    std::string canonicalEsp;
+    if (uefi) {
+        const std::string espDevice = ask("EFI System Partition device (example /dev/sda1): ");
+        if (!validatePartition(espDevice, canonicalEsp, error)) {
+            std::cout << "EFI partition rejected: " << error << '\n';
+            return;
+        }
+        if (canonicalEsp == canonicalRoot) {
+            std::cout << "Root and EFI partitions must be different.\n";
+            return;
+        }
+    }
+
+    std::string rootFs = ask("Root filesystem [ext4/xfs] (default ext4): ");
+    if (rootFs.empty()) rootFs = "ext4";
+    if (rootFs != "ext4" && rootFs != "xfs") {
+        std::cout << "Only ext4 and xfs formatting are currently supported.\n";
+        return;
+    }
+
+    std::string target = ask("Target mount directory (default /mnt/gamma-root): ");
+    if (target.empty()) target = "/mnt/gamma-root";
+    if (target.empty() || target.front() != '/' || target == "/" ||
+        target.find("..") != std::string::npos ||
+        target.find_first_of(" \t\r\n") != std::string::npos) {
+        std::cout << "Target must be a simple absolute path without spaces or '..'.\n";
+        return;
+    }
+    if (isMountPoint(target) || !directoryIsEmpty(target)) {
+        std::cout << "Target directory is already mounted or is not empty.\n";
+        return;
+    }
+
+    const std::string espMount = uefi
+        ? (ask("ESP mount point inside target [ /boot/efi or /boot ] (default /boot/efi): "))
+        : "";
+    const std::string selectedEspMount = uefi ? (espMount.empty() ? "/boot/efi" : espMount) : "";
+    if (uefi && selectedEspMount != "/boot/efi" && selectedEspMount != "/boot") {
+        std::cout << "Only /boot and /boot/efi are supported ESP mount points.\n";
+        return;
+    }
+
+    std::cout << "\n--- STORAGE PLAN ---\n"
+              << "Root partition: " << canonicalRoot << "\n"
+              << "Root filesystem: " << rootFs << "\n"
+              << "Firmware: " << (uefi ? "UEFI" : "BIOS") << "\n";
+    if (uefi)
+        std::cout << "EFI partition: " << canonicalEsp << "\n"
+                  << "EFI mount point: " << selectedEspMount << "\n";
+    std::cout << "Target: " << target << "\n\n"
+              << "Formatting permanently erases the selected partitions.\n";
+
+    if (ask("Type exactly FORMAT " + canonicalRoot + " to format the root partition: ")
+        != "FORMAT " + canonicalRoot) {
+        std::cout << "Cancelled. No partitions were formatted.\n";
+        return;
+    }
+    if (uefi && ask("Type exactly FORMAT " + canonicalEsp + " to format the EFI partition: ")
+        != "FORMAT " + canonicalEsp) {
+        std::cout << "Cancelled before formatting the EFI partition.\n";
+        return;
+    }
+
+    const std::string mkfs = rootFs == "ext4" ? "mkfs.ext4" : "mkfs.xfs";
+    if (!commandAvailable(mkfs) ||
+        (uefi && !commandAvailable("mkfs.fat")) ||
+        !commandAvailable("mount") || !commandAvailable("umount")) {
+        std::cout << "Required formatting or mount tools are missing from the Live Session.\n";
+        return;
+    }
+
+    const std::vector<std::string> rootFormat = rootFs == "ext4"
+        ? std::vector<std::string>{mkfs, "-F", canonicalRoot}
+        : std::vector<std::string>{mkfs, "-f", canonicalRoot};
+    if (!runProgram(rootFormat)) {
+        std::cout << "Root filesystem formatting failed. No mount was attempted.\n";
+        return;
+    }
+    if (uefi && !runProgram({"mkfs.fat", "-F", "32", canonicalEsp})) {
+        std::cout << "EFI formatting failed. The root partition was formatted but not mounted.\n";
+        return;
+    }
+
+    std::error_code ec;
+    fs::create_directories(target, ec);
+    if (ec || !runProgram({"mount", canonicalRoot, target})) {
+        std::cout << "Cannot mount the new root filesystem.\n";
+        return;
+    }
+    if (uefi) {
+        const fs::path espPath = fs::path(target) / selectedEspMount.substr(1);
+        fs::create_directories(espPath, ec);
+        if (ec || !runProgram({"mount", "-t", "vfat", canonicalEsp, espPath.string()})) {
+            std::cout << "Cannot mount the EFI System Partition. Unmounting the root target.\n";
+            (void)runProgram({"umount", target});
+            return;
+        }
+    }
+
+    std::string uuidError;
+    const auto uuid = gamma::readBlockUuid(canonicalRoot, uuidError);
+    std::cout << "\nStorage prepared and mounted.\n"
+              << "Target root: " << target << "\n"
+              << "Root UUID: " << (uuid ? *uuid : "read failed: " + uuidError) << '\n';
+    if (uefi) {
+        const auto espUuid = gamma::readBlockUuid(canonicalEsp, uuidError);
+        std::cout << "ESP mount: " << selectedEspMount << "\n"
+                  << "ESP UUID: " << (espUuid ? *espUuid : "read failed: " + uuidError) << '\n';
+    }
+    std::cout << "\nNext: choose Netinstall and select this exact target directory.\n";
+}
+
 void bootstrap() {
     constexpr std::array<const char*, 6> distributions{
         "debian", "ubuntu", "arch", "fedora", "alpine", "void"
@@ -231,6 +443,103 @@ void bootstrap() {
     std::cout << "\nBase-system bootstrap completed. This is not yet a bootable installation.\n";
 }
 
+
+void finalizeSystem() {
+    constexpr std::array<const char*, 6> distributions{
+        "debian", "ubuntu", "arch", "fedora", "alpine", "void"
+    };
+    std::cout << "\nComplete an existing base-system deployment:\n";
+    for (std::size_t i = 0; i < distributions.size(); ++i)
+        std::cout << "  " << (i + 1) << ". " << distributions[i] << '\n';
+
+    const std::string choice = ask("Select target distribution [1-6]: ");
+    if (choice.size() != 1 || choice[0] < '1' || choice[0] > '6') {
+        std::cout << "Invalid selection.\n";
+        return;
+    }
+
+    gamma::FinalizeRequest request;
+    request.distribution = distributions[static_cast<std::size_t>(choice[0] - '1')];
+    if (request.distribution == "fedora")
+        request.release = ask("Fedora release number (for example 45): ");
+
+    request.targetRoot = ask("Mounted target root (for example /mnt/gamma-root): ");
+    if (request.targetRoot.empty()) return;
+
+    const std::string rootDevice = ask("Mounted root partition device (for example /dev/sda2): ");
+    std::string error;
+    const auto rootUuid = gamma::readBlockUuid(rootDevice, error);
+    if (!rootUuid) {
+        std::cout << "Cannot identify root partition: " << error << '\n';
+        return;
+    }
+    request.rootUuid = *rootUuid;
+
+    request.rootFilesystem = ask("Root filesystem [ext4/xfs] (default ext4): ");
+    if (request.rootFilesystem.empty()) request.rootFilesystem = "ext4";
+
+    const bool detectedUefi = fs::exists("/sys/firmware/efi");
+    std::cout << "Live firmware detection: " << (detectedUefi ? "UEFI" : "BIOS") << '\n';
+    const std::string firmware = ask("Firmware mode: 1=UEFI, 2=BIOS: ");
+    if (firmware == "1") {
+        request.firmware = gamma::FirmwareMode::Uefi;
+        const std::string defaultEspMount =
+            request.distribution == "arch" || request.distribution == "alpine" ? "/boot" : "/boot/efi";
+        request.espMount = ask("ESP mount path in target (default " + defaultEspMount + "): ");
+        if (request.espMount.empty()) request.espMount = defaultEspMount;
+
+        const std::string espDevice = ask("Mounted EFI System Partition device (for example /dev/sda1): ");
+        const auto espUuid = gamma::readBlockUuid(espDevice, error);
+        if (!espUuid) {
+            std::cout << "Cannot identify EFI partition: " << error << '\n';
+            return;
+        }
+        request.espUuid = *espUuid;
+    } else if (firmware == "2") {
+        request.firmware = gamma::FirmwareMode::Bios;
+        request.bootDisk = ask("Whole target disk (for example /dev/sda): ");
+    } else {
+        std::cout << "Invalid firmware selection.\n";
+        return;
+    }
+
+    request.hostname = ask("Hostname (default gamma): ");
+    if (request.hostname.empty()) request.hostname = "gamma";
+    request.username = ask("Administrator username (default user): ");
+    if (request.username.empty()) request.username = "user";
+    request.timezone = ask("Timezone (default Africa/Algiers): ");
+    if (request.timezone.empty()) request.timezone = "Africa/Algiers";
+
+    const auto plan = gamma::createFinalizePlan(request, error);
+    if (!plan) {
+        std::cout << "Cannot create finalization plan: " << error << '\n';
+        return;
+    }
+
+    std::cout << "\n--- FINALIZATION PLAN ---\n"
+              << "Distribution: " << request.distribution << '\n'
+              << "Target: " << plan->canonicalTarget << '\n'
+              << "Firmware: " << gamma::toString(request.firmware) << '\n'
+              << "Hostname: " << request.hostname << '\n'
+              << "Administrator: " << request.username << '\n'
+              << "Timezone: " << request.timezone << "\n\n"
+              << "Generated /etc/fstab:\n" << plan->fstab << '\n';
+    for (const auto& note : plan->notes) std::cout << " - " << note << '\n';
+    std::cout << "\nCommands to execute:\n";
+    for (const auto& command : plan->commands)
+        std::cout << "  " << command.purpose << "\n  $ "
+                  << gamma::renderFinalizeCommand(command) << '\n';
+
+    std::cout << "\nWARNING: this writes the target system and installs a bootloader.\n";
+    const std::string confirmation = ask("Type exactly \"" + plan->confirmation + "\" to proceed: ");
+    const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
+    if (status != 0) {
+        std::cout << "Finalization stopped (status " << status << "): " << error << '\n';
+        return;
+    }
+    std::cout << "\nFinalization completed. Check the VM/firmware boot before removing the installer media.\n";
+}
+
 void diagnostics() {
     showRuntime();
     std::cout << "\nRequired/optional host tools:\n";
@@ -261,16 +570,20 @@ int runWizard() {
         std::cout
             << "  1. Netinstall / base-system bootstrap\n"
             << "  2. Manual disk partitioning (cfdisk)\n"
-            << "  3. Inspect ISO or mounted installation media\n"
-            << "  4. Runtime and tool diagnostics\n"
+            << "  3. Format and mount target partitions\n"
+            << "  4. Inspect ISO or mounted installation media\n"
+            << "  5. Runtime and tool diagnostics\n"
+            << "  6. Complete an existing base-system deployment\n"
             << "  0. Exit\n\n";
         const std::string choice = ask("gamma-installer> ");
         std::cout << '\n';
         if (choice == "0" || choice == "q" || choice == "Q") return 0;
         if (choice == "1") bootstrap();
         else if (choice == "2") openCfdisk();
-        else if (choice == "3") inspectSource();
-        else if (choice == "4") diagnostics();
+        else if (choice == "3") prepareStorage();
+        else if (choice == "4") inspectSource();
+        else if (choice == "5") diagnostics();
+        else if (choice == "6") finalizeSystem();
         else std::cout << "Unknown option.\n";
         (void)ask("\nPress Enter to return to the main menu...");
         std::cout << "\n";

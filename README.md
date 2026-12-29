@@ -2,25 +2,25 @@
 
 **One Core. Multiple Native Bootstrap Backends. No Distro Lock-in.**
 
-Gamma Installer is an independent C++20 Linux installation and base-system bootstrap project. The project remains on the **1.0.0 development line**.
+Gamma Installer is an independent C++20 Linux installer project. The project remains on the **1.0.0 development line**.
 
 ## Interactive TUI
 
-Run `sudo ./build/gamma-installer --wizard` from a Linux TTY or Live Session. When launched without arguments from an interactive terminal, the wizard opens automatically.
+Run `sudo ./build/gamma-installer --wizard` from a Linux TTY or Live Session. With no arguments in an interactive terminal, the wizard starts automatically.
 
-The lightweight interface has no ncurses dependency and is designed to remain usable in minimal TTY and early-userspace environments when its required host tools are present.
+The TUI has no ncurses dependency and uses the Gamma ASCII identity with a lightweight terminal interface.
 
-Current TUI functions:
+Current workflow:
+1. Inspect the current Live Session and host architecture.
+2. Partition manually with `cfdisk`.
+3. Format a root partition as ext4 or XFS and, for UEFI, an EFI System Partition as FAT32. Each formatting operation requires typing the exact partition path.
+4. Mount the selected target under a user-chosen directory (default `/mnt/gamma-root`).
+5. Run a native Netinstall/base-system bootstrap.
+6. Run the distribution-specific finalization stage to write fstab and system identity, create an administrator account, install kernel/initramfs/networking/GRUB components, and verify boot artifacts.
 
-- Show runtime, live-host distribution and architecture.
-- Open `cfdisk` on a verified whole-disk block device after an explicit device-path confirmation.
-- Inspect an ISO 9660 file or a mounted installation-media directory.
-- Plan and execute a native Netinstall/base-system bootstrap for supported backends.
-- Display diagnostics for common storage tools.
+The storage wizard does not create the partition table itself: the user uses cfdisk. It currently supports ext4/XFS root and a FAT32 ESP; swap, Btrfs subvolume layouts, LVM, LUKS and RAID are not supported by the automated storage flow.
 
-The `cfdisk` action edits the partition table only. Filesystem creation and mounting remain manual. ISO inspection currently identifies ISO 9660 or known directory markers; it does **not** yet install a target system from arbitrary local ISO media.
-
-## Native bootstrap backends
+## Native base bootstrap backends
 
 | Distribution | Native tool | Status |
 |---|---|---|
@@ -31,23 +31,45 @@ The `cfdisk` action edits the partition table only. Filesystem creation and moun
 | Alpine Linux | `apk --root` | `alpine-base` bootstrap |
 | Void Linux | `xbps-install -r` | `base-system` bootstrap |
 
-Installed-system identification also recognizes openSUSE, Gentoo and NixOS. These three are **not** bootstrap backends yet; recognition is not a claim of installability.
+Installed-system identification also recognizes openSUSE, Gentoo and NixOS. Those three are detection-only and do not have native bootstrap/finalization profiles.
+
+## Finalization profiles
+
+The TUI includes a distribution-specific finalizer for the six current bootstrap backends:
+
+- Debian: APT, Debian kernel, initramfs-tools and GRUB.
+- Ubuntu: APT, Ubuntu kernel, initramfs-tools and GRUB.
+- Arch: pacman, mkinitcpio and GRUB.
+- Fedora: DNF installroot, dracut and GRUB2.
+- Alpine: apk, mkinitfs and GRUB.
+- Void: XBPS, dracut and GRUB.
+
+The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone, creates a user and prompts for the password interactively, enables networking and verifies kernel/initramfs/GRUB outputs. BIOS mode checks that the selected boot disk is the parent disk of the mounted root partition. UEFI currently uses the x86_64 removable/fallback GRUB path and does not configure Secure Boot.
+
+**These are implemented code paths, not yet a claim of complete tested support.** Host-native utilities are required for the selected backend; for example, Fedora finalization needs DNF on the live host, Alpine needs apk, and Void needs compatible XBPS plus its trusted signing keys.
 
 ## Safety model
 
-- `--plan-bootstrap` is read-only and prints the native command plan.
-- Execution is a separate `--execute-bootstrap` operation.
-- Execution requires root, an existing empty target directory, an exact mounted filesystem, and `--confirm-target` matching the canonical path.
-- Native tools are invoked with argument vectors via `execvp`; no shell command string is evaluated.
-- Gamma Installer does not automatically select, format or mount a disk.
-- The TUI validates that the cfdisk target is a whole-disk block device and requires the user to type its exact path before launching cfdisk.
-- Package signature verification and upstream TLS defaults are preserved.
+- Bootstrap planning is read-only; execution is a separate operation.
+- Storage formatting requires root, an unmounted partition, and a typed confirmation containing the exact canonical device path.
+- Root and ESP are formatted separately; no automatic whole-disk partitioning is performed.
+- The target root and ESP must be mounted and their UUIDs must still match the reviewed finalization plan.
+- BIOS bootloader installation requires a whole-disk device and checks that it contains the mounted root partition.
+- Native package tools are called with argument vectors; the installer does not assemble shell command strings.
+- Package signature checks and TLS verification are not disabled.
 
-## Important scope boundary
+## Important scope and validation boundary
 
-The current 1.0.0 code can prepare and execute a base-system bootstrap into an existing, empty, already-mounted target filesystem. It is **not yet a complete bootable installer**. It does not yet automate filesystem creation/mounting, complete user/locale/network configuration, fstab generation for every distribution, initramfs setup for every distribution, or bootloader installation. A successful bootstrap is not yet a bootable installation.
+The current 1.0.0 code now includes storage preparation, six native base bootstrap plans, and six post-bootstrap finalization profiles. However, it is **not yet certified as a 100% complete installer**:
 
-Native installation workflows for all six current bootstrap backends are documented in [docs/DISTRIBUTION_WORKFLOWS.md](docs/DISTRIBUTION_WORKFLOWS.md), with individual guides for [Debian](docs/DEBIAN_WORKFLOW.md), [Ubuntu](docs/UBUNTU_WORKFLOW.md), [Arch](docs/ARCH_LINUX_WORKFLOW.md), [Fedora](docs/FEDORA_WORKFLOW.md), [Alpine](docs/ALPINE_WORKFLOW.md), and [Void](docs/VOID_WORKFLOW.md). These are workflow specifications; they do not imply that post-bootstrap configuration is already automated. The full staged roadmap is in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md).
+- Full end-to-end QEMU installation and first-boot validation have not yet passed for all six distributions.
+- Local ISO installation is not implemented; ISO inspection only recognizes ISO 9660 or known mounted-media layouts.
+- A dedicated Gamma Initramfs/Early Userspace runtime image has not been built and tested.
+- Secure Boot, cross-architecture installation, swap, Btrfs subvolumes, LVM, LUKS and RAID are outside the current automated path.
+- UEFI finalization currently targets x86_64 firmware only.
+- The current CI VM matrix detects installed cloud guests; it does not yet run the full installer against a disposable blank disk and reboot the result.
+
+Do not install on a machine containing important data until the matching distribution/firmware path has passed the disposable-VM first-boot acceptance test.
 
 ## Build
 
@@ -61,60 +83,37 @@ ctest --test-dir build --output-on-failure
 
 ## Usage
 
-Launch the TUI:
+Launch the TUI from a Live Session:
 
 ```sh
 sudo ./build/gamma-installer --wizard
 ```
 
-List native bootstrap backends:
+The guided order is: cfdisk → format/mount → Netinstall → finalization. The target root path selected during storage preparation must be reused in the bootstrap step.
+
+Command-line diagnostics:
 
 ```sh
+./build/gamma-installer --version
 ./build/gamma-installer --list-backends
-```
-
-Generate a read-only plan (the target must already exist and be empty):
-
-```sh
-mkdir -p /mnt/gamma-root
-./build/gamma-installer --plan-bootstrap \
-  --distro debian --release trixie --target /mnt/gamma-root
-```
-
-Execute only after the target filesystem has been partitioned, formatted and mounted manually:
-
-```sh
-sudo ./build/gamma-installer --execute-bootstrap \
-  --distro debian --release trixie \
-  --target /mnt/gamma-root \
-  --confirm-target /mnt/gamma-root
-```
-
-The confirmation must match the canonical target path printed by the plan. If the path resolves differently, execution is refused.
-
-Optional package names can be repeated with `--package NAME`. A custom repository can be supplied with `--repository URL` for Debian, Ubuntu, Alpine and Void. Arch and Fedora intentionally use the host's native mirror/repository configuration.
-
-## Diagnostics
-
-```sh
 ./build/gamma-installer --detect-runtime
 ./build/gamma-installer --inspect-source /path/to/source
 ./build/gamma-installer --identify-distro /path/to/extracted/root
 ```
 
-Detection supports Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo and NixOS.
+For the native workflow requirements for each distribution, see [docs/DISTRIBUTION_WORKFLOWS.md](docs/DISTRIBUTION_WORKFLOWS.md). The staged release gates are in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md).
 
 ## Upstream installation references
 
-- Debian/Ubuntu: [debootstrap manual](https://manpages.debian.org/debootstrap)
+- Debian/Ubuntu: [debootstrap(8)](https://manpages.debian.org/trixie/debootstrap/debootstrap.8.en.html), [update-initramfs(8)](https://manpages.debian.org/trixie/initramfs-tools/update-initramfs.8.en.html)
 - Arch: [ArchWiki Installation guide](https://wiki.archlinux.org/title/Installation_guide), [pacstrap(8)](https://man.archlinux.org/man/pacstrap.8), [GRUB](https://wiki.archlinux.org/title/GRUB)
-- Fedora: [DNF command reference](https://dnf.readthedocs.io/en/latest/command_ref.html)
-- Alpine: [apk documentation](https://docs.alpinelinux.org/apk.html)
-- Void: [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html)
+- Fedora: [DNF Command Reference](https://dnf.readthedocs.io/en/latest/command_ref.html), [Fedora GRUB2 guide](https://docs.fedoraproject.org/en-US/quick-docs/grub2-bootloader/)
+- Alpine: [Alpine User Handbook](https://docs.alpinelinux.org/user-handbook/0.1a/Installing/setup_alpine.html), [System Disk Mode](https://wiki.alpinelinux.org/wiki/System_Disk_Mode)
+- Void: [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html), [Kernel and initramfs](https://docs.voidlinux.org/config/kernel.html)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ADDING_A_DISTRIBUTION.md](docs/ADDING_A_DISTRIBUTION.md). New support is not advertised as stable until it has unit tests and a disposable-VM bootstrap test.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ADDING_A_DISTRIBUTION.md](docs/ADDING_A_DISTRIBUTION.md). A distribution is only labelled fully supported after a disposable VM has installed it to a blank virtual disk, rebooted from that disk, and passed first-boot checks.
 
 ## License
 

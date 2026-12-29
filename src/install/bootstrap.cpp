@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -317,16 +318,56 @@ int executeBootstrapPlan(
     if (plan.commands.empty()) { error = "Bootstrap plan contains no commands."; return 2; }
     std::string emptyError;
     if (!directoryIsEmpty(canonical, emptyError)) { error = emptyError; return 2; }
+
+    std::string previousXbpsArch;
+    const char* inheritedXbpsArch = std::getenv("XBPS_ARCH");
+    const bool hadXbpsArch = inheritedXbpsArch != nullptr;
+    if (hadXbpsArch) previousXbpsArch = inheritedXbpsArch;
+    if (plan.distribution == "void") {
+        const fs::path hostKeys("/var/db/xbps/keys");
+        const fs::path targetKeys = fs::path(canonical) / "var/db/xbps/keys";
+        std::error_code ec;
+        if (!fs::is_directory(hostKeys, ec) || ec) {
+            error = "Void bootstrap requires trusted XBPS RSA keys from the live environment at /var/db/xbps/keys.";
+            return 2;
+        }
+        fs::create_directories(targetKeys, ec);
+        if (ec) { error = "Cannot create target XBPS key directory: " + ec.message(); return 2; }
+        for (fs::directory_iterator it(hostKeys, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            fs::copy_file(it->path(), targetKeys / it->path().filename(),
+                          fs::copy_options::overwrite_existing, ec);
+            if (ec) { error = "Cannot copy trusted XBPS key: " + ec.message(); return 2; }
+        }
+        if (ec) { error = "Cannot read trusted XBPS keys: " + ec.message(); return 2; }
+        const auto machine = hostMachine();
+        if (machine != "x86_64" && machine != "i686" && machine != "aarch64") {
+            error = "Unsupported native XBPS host architecture: " + machine;
+            return 2;
+        }
+        if (setenv("XBPS_ARCH", machine.c_str(), 1) != 0) {
+            error = "Cannot set XBPS_ARCH for native Void bootstrap.";
+            return 2;
+        }
+    }
+
+    const auto restoreXbpsArch = [&]() {
+        if (plan.distribution != "void") return;
+        if (hadXbpsArch) (void)setenv("XBPS_ARCH", previousXbpsArch.c_str(), 1);
+        else (void)unsetenv("XBPS_ARCH");
+    };
     for (const auto& command : plan.commands) {
         std::cout << "[Gamma Installer] " << command.purpose << '\n'
                   << "[Gamma Installer] Running: " << renderBootstrapCommand(command) << '\n';
         const int status = runCommand(command);
         if (status != 0) {
+            restoreXbpsArch();
             error = "Bootstrap command failed with exit status " + std::to_string(status) +
                     ": " + command.executable;
             return status;
         }
     }
+    restoreXbpsArch();
     return 0;
 }
 } // namespace gamma

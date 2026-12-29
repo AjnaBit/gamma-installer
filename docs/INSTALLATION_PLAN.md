@@ -4,7 +4,7 @@ This document defines the implementation path for turning the current native bas
 
 ## Current verified scope
 
-The current 1.0 code can build native bootstrap plans and execute the six existing backends (Debian, Ubuntu, Arch, Fedora, Alpine and Void) into an existing, empty, already-mounted target filesystem. Existing CI proves build/unit-test and installed-guest detection for Debian, Ubuntu, Arch and Fedora. It does not prove a full installation.
+The 1.0 code now contains a lightweight TUI storage preparation flow (manual cfdisk, ext4/XFS root formatting, optional FAT32 ESP formatting and mount), six native base bootstrap backends, and six distribution-specific finalization profiles. The finalizer writes fstab/identity files, creates an administrator account, installs networking/kernel/initramfs/GRUB packages, and performs artifact checks. These code paths are not yet end-to-end VM-certified.
 
 openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not be described as installable until it has a backend and a successful disposable-VM bootstrap test.
 
@@ -23,7 +23,7 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 - Read existing partition tables and filesystem signatures without modifying them.
 - Generate a declarative partition plan for BIOS/UEFI, GPT/MBR, EFI System Partition, root, optional swap and optional separate home.
 - Add a human-readable review screen and explicit target-disk confirmation.
-- No automatic writes in this milestone. Partition plans are preview-only.
+- Manual partition-table editing is available through cfdisk. Gamma formats ext4/XFS root and FAT32 ESP partitions only after exact-device confirmations; whole-disk automatic partitioning remains out of scope.
 
 ### 1.0-C — Storage execution
 - Add a separate storage backend with explicit operations and precondition checks.
@@ -34,14 +34,14 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 - Test failure, interruption and rollback behavior in disposable VMs.
 
 ### 1.0-D — Base deployment
-- Execute the selected distro-native bootstrap backend.
+- Execute the selected distro-native bootstrap backend (implemented for the six current backends).
 - Validate repository metadata and package signatures using upstream defaults.
 - Record package-manager output and installation state.
 - Mount required virtual filesystems for chroot/configuration phases.
 - Verify essential files and package database before continuing.
 
 ### 1.0-E — System configuration
-- Generate /etc/fstab from discovered filesystem UUIDs.
+- Generate /etc/fstab from confirmed root/ESP UUIDs (implemented in the finalizer for the supported simple layouts).
 - Configure hostname, locale, timezone, keyboard and networking.
 - Create the requested user and configure privilege policy without embedding credentials in logs.
 - Install kernel, firmware and distro-specific base packages where required.
@@ -49,7 +49,7 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 
 ### 1.0-F — Bootloader and first boot
 - Detect firmware mode (BIOS/UEFI) and architecture.
-- Install/configure a supported bootloader through distro-specific adapters.
+- Install/configure GRUB through the six distro-specific finalization profiles (UEFI x86_64 fallback path; Secure Boot remains out of scope).
 - Generate boot entries and verify referenced kernel/initramfs paths.
 - Unmount cleanly, reboot the disposable VM from the installed disk, and verify first boot.
 - A backend is labelled complete installer only after this end-to-end test passes.
@@ -74,9 +74,9 @@ A clean QEMU guest must boot the installer, let the tester select a target disk 
 The current build includes a lightweight TTY wizard (`--wizard`, also launched automatically when no arguments are supplied from an interactive terminal). It can display runtime diagnostics, inspect ISO 9660 or recognized mounted-media layouts, launch cfdisk against a verified whole-disk block device after exact-path confirmation, and plan/execute the existing native base-system bootstrap backends.
 
 This is a usable **base-bootstrap workflow**, not yet the complete installation acceptance target:
-- cfdisk is an external manual partition editor; Gamma does not format filesystems or mount partitions yet.
+- cfdisk remains a manual partition editor; the TUI now formats ext4/XFS root and FAT32 ESP partitions after typed confirmation and mounts the target.
 - ISO inspection does not mean that arbitrary ISO media can be consumed as a package source. Local-ISO deployment remains unimplemented.
-- Netinstall bootstraps a base root into an existing empty mounted target; it does not yet configure a full installed system or bootloader.
+- Netinstall bootstraps the base root; a new finalization wizard applies distro-specific kernel/initramfs, account, networking and GRUB steps. Those steps still require full VM first-boot validation.
 - Initramfs runtime detection exists, but a dedicated initramfs image/runtime with all required tools has not yet been built and tested.
 
 
@@ -92,3 +92,11 @@ The native workflow requirements are now documented for every existing bootstrap
 
 See [docs/DISTRIBUTION_WORKFLOWS.md](DISTRIBUTION_WORKFLOWS.md) for the matrix and each distro-specific document. These docs record required work; the current binary still performs only the base bootstrap for these adapters. In particular, Void's documented XBPS key provisioning and architecture selection are explicit implementation gaps, and Alpine's native `setup-disk` route requires an Alpine userspace rather than an arbitrary live host.
 
+
+## Current v1.0.0 implementation additions
+
+The TUI storage path now supports a manually partitioned disk, ext4/XFS root and optional FAT32 ESP, separate format confirmations, and target mounting. The bootstrap target validation accepts only the expected empty `/boot` or `/boot/efi` layout in addition to `lost+found`.
+
+The finalization engine has plan-generation tests for Debian, Ubuntu, Arch, Fedora, Alpine and Void. Execution requires matching mounted UUIDs, root privileges and an interactive terminal for password entry. It is not yet a certification of real boot success. The next release gate is to add full blank-disk QEMU installation jobs and repair any distro-specific failures found there.
+
+Still not implemented: local ISO deployment, standalone initramfs runtime packaging, Secure Boot management, cross-architecture workflows, swap/LVM/LUKS/RAID/Btrfs subvolume layouts.

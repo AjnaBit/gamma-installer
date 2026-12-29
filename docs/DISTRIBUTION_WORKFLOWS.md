@@ -31,7 +31,7 @@ All six current bootstrap targets need the same high-level stages, but the nativ
 8. Install/configure the bootloader for the detected firmware and architecture.
 9. Unmount, reboot a disposable VM from the target disk, and verify first boot.
 
-The current code implements the native base-bootstrap stage for all six rows, plus runtime/source/distro detection and a TTY wizard. The remaining stages are documented but are not yet automatically executed by the current binary. Workflow documents are design references, not support claims.
+The current code implements native base bootstrap plans plus a TTY storage-preparation and distro-specific finalization path for all six rows. The finalizer is unit-tested at plan-generation level only; the complete install and first-boot behavior remain unverified in QEMU. Workflow documents are design references, not support claims.
 
 ## Design rules
 
