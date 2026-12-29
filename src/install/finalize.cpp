@@ -587,7 +587,9 @@ std::optional<FinalizePlan> createFinalizePlan(
         if (uefi) install.push_back("grub-efi");
         else install.push_back("grub-bios");
         add(plan.commands, "apk", std::move(install), "Install Alpine kernel, mkinitfs, networking and bootloader packages.");
-        chrootAdd(plan.commands, root, {"mkinitfs"}, "Generate Alpine initramfs.");
+        chrootAdd(plan.commands, root,
+                  {"mkinitfs", "-c", "/etc/mkinitfs/mkinitfs.conf", "-b", "/"},
+                  "Generate Alpine initramfs using the target configuration.");
         if (uefi)
             chrootAdd(plan.commands, root, {"grub-install", "--target=x86_64-efi",
                 "--efi-directory=" + request.espMount,
