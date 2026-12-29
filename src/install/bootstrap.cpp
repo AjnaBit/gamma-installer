@@ -55,7 +55,22 @@ bool directoryIsEmpty(const fs::path& path, std::string& error) {
     for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
         const auto name = it->path().filename().string();
         if (name == "lost+found" && it->is_directory(ec)) continue;
-        error = "Target must be empty (only an ext filesystem's lost+found is allowed). Found: " + name;
+        if (name == "boot" && it->is_directory(ec)) {
+            bool bootLayoutIsEmpty = true;
+            std::error_code bootError;
+            const fs::path bootPath = it->path();
+            for (fs::directory_iterator child(bootPath, bootError), childEnd;
+                 !bootError && child != childEnd; child.increment(bootError)) {
+                const auto childName = child->path().filename().string();
+                if (childName != "efi" || !child->is_directory(bootError) ||
+                    !fs::is_empty(child->path(), bootError) || bootError) {
+                    bootLayoutIsEmpty = false;
+                    break;
+                }
+            }
+            if (!bootError && bootLayoutIsEmpty) continue;
+        }
+        error = "Target must be empty (only lost+found and an empty /boot[/efi] mount layout are allowed). Found: " + name;
         return false;
     }
     if (ec) { error = "Cannot inspect target directory: " + ec.message(); return false; }
