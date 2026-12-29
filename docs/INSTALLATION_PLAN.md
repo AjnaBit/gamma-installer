@@ -78,3 +78,17 @@ This is a usable **base-bootstrap workflow**, not yet the complete installation 
 - ISO inspection does not mean that arbitrary ISO media can be consumed as a package source. Local-ISO deployment remains unimplemented.
 - Netinstall bootstraps a base root into an existing empty mounted target; it does not yet configure a full installed system or bootloader.
 - Initramfs runtime detection exists, but a dedicated initramfs image/runtime with all required tools has not yet been built and tested.
+
+
+## Distribution-native workflow references
+
+The native workflow requirements are now documented for every existing bootstrap backend:
+- Debian: `debootstrap`, target fstab, kernel/initramfs-tools and firmware-specific GRUB.
+- Ubuntu: Ubuntu release/mirror and package profile on top of debootstrap, Ubuntu kernel/initramfs and signed EFI boot path where required.
+- Arch: `pacstrap`, `genfstab`, `arch-chroot`, mkinitcpio and GRUB.
+- Fedora: DNF installroot/releasever/repository configuration, kernel/dracut and Fedora GRUB/shim layout.
+- Alpine: `apk --root` versus the native `setup-alpine`/`setup-disk` System Disk path and `mkinitfs`.
+- Void: XBPS architecture/repository/key requirements, `xgenfstab`, `xchroot`, dracut and GRUB.
+
+See [docs/DISTRIBUTION_WORKFLOWS.md](DISTRIBUTION_WORKFLOWS.md) for the matrix and each distro-specific document. These docs record required work; the current binary still performs only the base bootstrap for these adapters. In particular, Void's documented XBPS key provisioning and architecture selection are explicit implementation gaps, and Alpine's native `setup-disk` route requires an Alpine userspace rather than an arbitrary live host.
+

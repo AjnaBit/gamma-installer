@@ -47,7 +47,7 @@ Installed-system identification also recognizes openSUSE, Gentoo and NixOS. Thes
 
 The current 1.0.0 code can prepare and execute a base-system bootstrap into an existing, empty, already-mounted target filesystem. It is **not yet a complete bootable installer**. It does not yet automate filesystem creation/mounting, complete user/locale/network configuration, fstab generation for every distribution, initramfs setup for every distribution, or bootloader installation. A successful bootstrap is not yet a bootable installation.
 
-For the Arch-specific sequence and the remaining native configuration steps, see [docs/ARCH_LINUX_WORKFLOW.md](docs/ARCH_LINUX_WORKFLOW.md). The full staged roadmap is in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md).
+Native installation workflows for all six current bootstrap backends are documented in [docs/DISTRIBUTION_WORKFLOWS.md](docs/DISTRIBUTION_WORKFLOWS.md), with individual guides for [Debian](docs/DEBIAN_WORKFLOW.md), [Ubuntu](docs/UBUNTU_WORKFLOW.md), [Arch](docs/ARCH_LINUX_WORKFLOW.md), [Fedora](docs/FEDORA_WORKFLOW.md), [Alpine](docs/ALPINE_WORKFLOW.md), and [Void](docs/VOID_WORKFLOW.md). These are workflow specifications; they do not imply that post-bootstrap configuration is already automated. The full staged roadmap is in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md).
 
 ## Build
 

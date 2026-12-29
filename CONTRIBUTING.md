@@ -5,7 +5,7 @@ Thanks for helping make Gamma Installer distribution-independent.
 ## Before opening a pull request
 
 1. Read [the distribution backend guide](docs/ADDING_A_DISTRIBUTION.md).
-2. Use the target distribution's official installation documentation as the source of truth.
+2. Use the target distribution's official installation documentation as the source of truth. Review and update the matching workflow document under `docs/*_WORKFLOW.md` and the index in `docs/DISTRIBUTION_WORKFLOWS.md`.
 3. Keep planning separate from execution. A plan must be safe to inspect and must not alter disks.
 4. Never assemble a shell command string. Pass the executable and each argument separately.
 5. Do not silently disable package signature checking, TLS verification, or repository authentication.
