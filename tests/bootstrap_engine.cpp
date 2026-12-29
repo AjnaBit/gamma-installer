@@ -1,5 +1,6 @@
 #include "gamma/install/bootstrap.hpp"
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -46,6 +47,15 @@ int main() {
     auto packagePlan = gamma::createBootstrapPlan(debian, error);
     failures += !check(packagePlan && packagePlan->commands.front().arguments.size() > 5,
                        "optional packages represented in plan");
+    const auto espTarget = root / "target-with-esp";
+    fs::create_directories(espTarget / "boot" / "efi", ec);
+    auto espPlan = gamma::createBootstrapPlan(requestFor(espTarget, "debian", "trixie"), error);
+    failures += !check(espPlan.has_value(), "empty /boot/efi mount layout is accepted for base deployment");
+    std::ofstream bootFile(espTarget / "boot" / "unexpected-file");
+    bootFile << "not an empty mountpoint";
+    bootFile.close();
+    failures += !check(!gamma::createBootstrapPlan(requestFor(espTarget, "debian", "trixie"), error),
+                       "unexpected files under /boot are rejected");
     auto missingRelease = requestFor(root / "bad-release", "debian");
     fs::create_directories(root / "bad-release", ec);
     failures += !check(!gamma::createBootstrapPlan(missingRelease, error), "required release validation");
