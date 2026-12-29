@@ -1,0 +1,70 @@
+# Gamma Installer 1.0 — Universal Installation Plan
+
+This document defines the implementation path for turning the current native base-system bootstrap framework into a complete, bootable Linux installer. The project remains on the 1.0 development line; this is a staged completion plan, not a claim that these capabilities already exist.
+
+## Current verified scope
+
+The current 1.0 code can build native bootstrap plans and execute the six existing backends (Debian, Ubuntu, Arch, Fedora, Alpine and Void) into an existing, empty, already-mounted target filesystem. Existing CI proves build/unit-test and installed-guest detection for Debian, Ubuntu, Arch and Fedora. It does not prove a full installation.
+
+openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not be described as installable until it has a backend and a successful disposable-VM bootstrap test.
+
+## Release-line milestones
+
+### 1.0-A — VM coverage and backend verification
+- Keep the existing Debian, Ubuntu, Arch and Fedora QEMU jobs.
+- Add Alpine and openSUSE guest coverage after their cloud-image boot, SSH account and cloud-init paths are encoded and verified.
+- Add Gentoo using its official cloud-init image variant; its image requires an EFI-capable QEMU setup.
+- Add Void and NixOS only after selecting reproducible, upstream-traceable VM images and a reliable guest provisioning method. Do not substitute unverified third-party images.
+- Separate detected, bootstrap-planned, bootstrap-executed and boot-tested status in reports.
+- For each native backend, execute a real bootstrap into a disposable secondary virtual disk, then inspect the resulting root filesystem. Never run destructive tests against the CI runner disk.
+
+### 1.0-B — Storage discovery and partition plan
+- Enumerate block devices using stable identifiers (model, serial, size, transport, device path).
+- Read existing partition tables and filesystem signatures without modifying them.
+- Generate a declarative partition plan for BIOS/UEFI, GPT/MBR, EFI System Partition, root, optional swap and optional separate home.
+- Add a human-readable review screen and explicit target-disk confirmation.
+- No automatic writes in this milestone. Partition plans are preview-only.
+
+### 1.0-C — Storage execution
+- Add a separate storage backend with explicit operations and precondition checks.
+- Require an explicit whole-disk identity confirmation, not only a mount path.
+- Re-read device identity immediately before each destructive operation.
+- Create partition tables, partitions and filesystems only after a separate destructive-action confirmation.
+- Mount in a controlled target tree and maintain a cleanup journal.
+- Test failure, interruption and rollback behavior in disposable VMs.
+
+### 1.0-D — Base deployment
+- Execute the selected distro-native bootstrap backend.
+- Validate repository metadata and package signatures using upstream defaults.
+- Record package-manager output and installation state.
+- Mount required virtual filesystems for chroot/configuration phases.
+- Verify essential files and package database before continuing.
+
+### 1.0-E — System configuration
+- Generate /etc/fstab from discovered filesystem UUIDs.
+- Configure hostname, locale, timezone, keyboard and networking.
+- Create the requested user and configure privilege policy without embedding credentials in logs.
+- Install kernel, firmware and distro-specific base packages where required.
+- Generate initramfs using the target distribution's native tooling.
+
+### 1.0-F — Bootloader and first boot
+- Detect firmware mode (BIOS/UEFI) and architecture.
+- Install/configure a supported bootloader through distro-specific adapters.
+- Generate boot entries and verify referenced kernel/initramfs paths.
+- Unmount cleanly, reboot the disposable VM from the installed disk, and verify first boot.
+- A backend is labelled complete installer only after this end-to-end test passes.
+
+## Architecture rules
+
+1. Keep the shared core responsible for workflow orchestration, validation, progress, logs and recovery.
+2. Keep distribution-specific package/bootstrap/initramfs/bootloader behavior inside adapters.
+3. Keep storage operations in a separate backend; distro adapters must not partition disks.
+4. Plans are inspectable and read-only. Execution is a separate explicit action.
+5. Never build shell command strings. Execute argument vectors and validate every externally supplied token.
+6. Do not disable signature verification or TLS checks to make a test pass.
+7. CI uses disposable virtual disks and must never pass host block devices to the guest.
+8. Report each support level truthfully: detected, bootstrap backend, VM bootstrap-tested, or complete installer.
+
+## Acceptance criteria for a complete install
+
+A clean QEMU guest must boot the installer, let the tester select a target disk and distribution, complete the installation, reboot from the target disk without the installation media, reach the installed system, and pass automated checks for root filesystem, fstab, user, network configuration, kernel, initramfs and bootloader. Preserve logs and VM metadata for every matrix entry.
