@@ -1,0 +1,85 @@
+#include "gamma/install/finalize.hpp"
+
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+bool check(bool condition, const char* name) {
+    std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
+    return condition;
+}
+gamma::FinalizeRequest requestFor(const fs::path& root, std::string distro) {
+    gamma::FinalizeRequest request;
+    request.distribution = std::move(distro);
+    request.release = "45";
+    request.targetRoot = root.string();
+    request.rootUuid = "12345678-1234-1234-1234-123456789abc";
+    request.espUuid = "12345678-1234-1234-1234-abcdefabcdef";
+    request.espMount = request.distribution == "arch" || request.distribution == "alpine"
+        ? "/boot" : "/boot/efi";
+    request.bootDisk = "/dev/vda";
+    request.hostname = "gamma-test";
+    request.username = "tester";
+    request.timezone = "Africa/Algiers";
+    request.firmware = gamma::FirmwareMode::Uefi;
+    return request;
+}
+}
+
+int main() {
+    const auto base = fs::temp_directory_path() /
+        ("gamma-finalize-tests-" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base, ec);
+    if (ec) return 2;
+
+    int failures = 0;
+    for (const auto* distro : {"debian", "ubuntu", "arch", "fedora", "alpine", "void"}) {
+        const auto root = base / distro;
+        fs::create_directories(root, ec);
+        auto request = requestFor(root, distro);
+        std::string error;
+        auto plan = gamma::createFinalizePlan(request, error);
+        failures += !check(plan.has_value(), (std::string(distro) + " creates finalization plan").c_str());
+        if (plan) {
+            failures += !check(!plan->commands.empty(), (std::string(distro) + " has finalization commands").c_str());
+            failures += !check(plan->fstab.find(request.rootUuid) != std::string::npos,
+                               (std::string(distro) + " fstab includes root UUID").c_str());
+            failures += !check(plan->fstab.find(request.espUuid) != std::string::npos,
+                               (std::string(distro) + " fstab includes ESP UUID").c_str());
+            failures += !check(plan->confirmation.rfind("FINALIZE ", 0) == 0,
+                               (std::string(distro) + " uses explicit confirmation").c_str());
+        }
+    }
+
+    auto debian = requestFor(base / "debian", "debian");
+    debian.firmware = gamma::FirmwareMode::Bios;
+    debian.espUuid.clear();
+    debian.bootDisk = "/dev/sda";
+    auto bios = gamma::createFinalizePlan(debian, error);
+    failures += !check(bios && bios->fstab.find("vfat") == std::string::npos,
+                       "BIOS plan does not create an ESP entry");
+
+    auto invalid = requestFor(base / "debian", "debian");
+    invalid.username = "-bad";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "option-like username rejected");
+
+    invalid = requestFor(base / "debian", "debian");
+    invalid.timezone = "../../etc/shadow";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "timezone traversal rejected");
+
+    invalid = requestFor(base / "debian", "debian");
+    invalid.rootFilesystem = "vfat";
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "unsupported root filesystem rejected");
+
+    invalid = requestFor(base / "debian", "opensuse");
+    failures += !check(!gamma::createFinalizePlan(invalid, error), "detection-only distro cannot finalize");
+
+    fs::remove_all(base, ec);
+    return failures == 0 ? 0 : 1;
+}
