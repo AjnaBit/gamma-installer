@@ -93,6 +93,10 @@ Detection supports Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo 
 - Gentoo: [Gentoo installation handbook](https://wiki.gentoo.org/wiki/Handbook:AMD64/Full/Installation/en) — detection only until verified Stage 3 integration is added.
 - NixOS: [NixOS manual](https://nixos.org/manual/nixos/stable/) — detection only until native integration is added.
 
+## Installation roadmap
+
+The staged plan for VM coverage, storage, base deployment, system configuration, bootloader integration and end-to-end first-boot acceptance is documented in [docs/INSTALLATION_PLAN.md](docs/INSTALLATION_PLAN.md). The project remains on the 1.0 development line; the roadmap is not a claim that full-disk installation is already implemented.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ADDING_A_DISTRIBUTION.md](docs/ADDING_A_DISTRIBUTION.md). New support is not advertised as stable until it has unit tests and a disposable-VM bootstrap test.
