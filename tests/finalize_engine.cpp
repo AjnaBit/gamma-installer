@@ -58,6 +58,8 @@ int main() {
         }
     }
 
+    std::string error;
+
     auto debian = requestFor(base / "debian", "debian");
     debian.firmware = gamma::FirmwareMode::Bios;
     debian.espUuid.clear();
