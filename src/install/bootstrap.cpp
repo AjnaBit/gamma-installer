@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -124,7 +125,8 @@ std::optional<BootstrapPlan> makeNativePlan(
     const auto target = canonicalDirectory(request.targetRoot, error);
     if (!target) return std::nullopt;
     const bool needsRelease = distro == "debian" || distro == "ubuntu" ||
-                              distro == "fedora" || distro == "alpine";
+                              distro == "fedora" || distro == "alpine" ||
+                              distro == "rocky" || distro == "almalinux";
     if (needsRelease && !safeToken(request.release)) {
         error = "A valid --release value is required for " + std::string(distro) + ".";
         return std::nullopt;
@@ -189,6 +191,33 @@ std::optional<BootstrapPlan> makeNativePlan(
         command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
         plan.commands.push_back(std::move(command));
         plan.notes.emplace_back("DNF uses the host's configured repositories and native architecture.");
+    } else if (distro == "rocky" || distro == "almalinux") {
+        plan.backend = "dnf --installroot";
+        const bool rocky = distro == "rocky";
+        const std::string base = rocky
+            ? "https://dl.rockylinux.org/pub/rocky"
+            : "https://repo.almalinux.org/almalinux";
+        const std::string key = rocky
+            ? "https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-" + request.release
+            : "https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-" + request.release;
+        std::ostringstream repoFile;
+        repoFile << "[baseos]\nname=" << distro << " $releasever - BaseOS\n"
+                 << "baseurl=" << base << "/$releasever/BaseOS/$basearch/os/\n"
+                 << "enabled=1\ngpgcheck=1\ngpgkey=" << key << "\n\n"
+                 << "[appstream]\nname=" << distro << " $releasever - AppStream\n"
+                 << "baseurl=" << base << "/$releasever/AppStream/$basearch/os/\n"
+                 << "enabled=1\ngpgcheck=1\ngpgkey=" << key << "\n";
+        plan.files.push_back({"etc/yum.repos.d/gamma-installer.repo",
+                              repoFile.str(), 0644});
+        BootstrapCommand command{"dnf", {"-y", "--installroot=" + *target,
+            "--releasever=" + request.release,
+            "--setopt=reposdir=" + *target + "/etc/yum.repos.d",
+            "--setopt=install_weak_deps=False", "install", "@core"},
+            "Install " + distro + " Core packages from official signed repositories."};
+        command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
+        plan.commands.push_back(std::move(command));
+        plan.notes.emplace_back("Uses official BaseOS/AppStream repositories with RPM GPG signature checking enabled.");
+        plan.notes.emplace_back("The live host must provide a compatible DNF executable; target repo files are written only after explicit execution confirmation.");
     } else if (distro == "alpine") {
         plan.backend = "apk --root";
         BootstrapCommand command{"apk", {"--root", *target, "--initdb", "--repository",
@@ -265,7 +294,73 @@ std::string quoteForDisplay(std::string_view value) {
     }
     return result + "'";
 }
+bool safeRelativeFilePath(std::string_view value) {
+    if (value.empty() || value.front() == '/' || value.find('\\') != std::string_view::npos)
+        return false;
+    const fs::path path{std::string(value)};
+    for (const auto& component : path)
+        if (component == ".." || component == "." || component.empty()) return false;
+    return true;
+}
+bool writeBootstrapFile(const fs::path& root, const BootstrapFile& file,
+                        std::string& error) {
+    if (!safeRelativeFilePath(file.relativePath) || file.mode > 0777) {
+        error = "Unsafe bootstrap target file path or permissions: " + file.relativePath;
+        return false;
+    }
+    const fs::path destination = root / file.relativePath;
+    fs::path current = root;
+    std::error_code ec;
+    for (const auto& component : fs::path(file.relativePath)) {
+        current /= component;
+        const auto status = fs::symlink_status(current, ec);
+        if (!ec && fs::is_symlink(status)) {
+            error = "Refusing to write through a symbolic link: " + current.string();
+            return false;
+        }
+        if (ec == std::errc::no_such_file_or_directory) ec.clear();
+        else if (ec) {
+            error = "Cannot inspect bootstrap target path: " + ec.message();
+            return false;
+        }
+    }
+    fs::create_directories(destination.parent_path(), ec);
+    if (ec) {
+        error = "Cannot create bootstrap target directory: " + ec.message();
+        return false;
+    }
+    const fs::path temporary = destination.string() + ".gamma-tmp-" + std::to_string(getpid());
+    {
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        if (!output) {
+            error = "Cannot write bootstrap repository configuration: " + temporary.string();
+            return false;
+        }
+        output << file.content;
+        output.flush();
+        if (!output) {
+            error = "Failed while writing bootstrap repository configuration.";
+            output.close();
+            fs::remove(temporary, ec);
+            return false;
+        }
+    }
+    if (chmod(temporary.c_str(), static_cast<mode_t>(file.mode)) != 0) {
+        error = "Cannot set bootstrap file permissions.";
+        fs::remove(temporary, ec);
+        return false;
+    }
+    fs::rename(temporary, destination, ec);
+    if (ec) {
+        error = "Cannot install bootstrap repository configuration: " + ec.message();
+        fs::remove(temporary, ec);
+        return false;
+    }
+    return true;
+}
 } // namespace
+
+bool BootstrapRegistry::registerBackend} // namespace
 
 bool BootstrapRegistry::registerBackend(std::unique_ptr<BootstrapBackend> backend) {
     if (!backend || backend->id().empty() || find(backend->id())) return false;
@@ -291,7 +386,8 @@ BootstrapRegistry makeDefaultBootstrapRegistry() {
                 return makeNativePlan(request, id, error);
             }));
     };
-    for (const std::string id : {"debian", "ubuntu", "arch", "fedora", "alpine", "void"}) add(id);
+    for (const std::string id : {"debian", "ubuntu", "arch", "fedora", "alpine", "void",
+                                 "rocky", "almalinux"}) add(id);
     return registry;
 }
 std::optional<BootstrapPlan> createBootstrapPlan(
@@ -299,7 +395,7 @@ std::optional<BootstrapPlan> createBootstrapPlan(
     const auto registry = makeDefaultBootstrapRegistry();
     const auto* backend = registry.find(request.distribution);
     if (!backend) {
-        error = "Unsupported distribution. Available backends: debian, ubuntu, arch, fedora, alpine, void.";
+        error = "No native backend. Available backends: debian, ubuntu, arch, fedora, alpine, void, rocky, almalinux.";
         return std::nullopt;
     }
     return backend->makePlan(request, error);
@@ -371,6 +467,14 @@ int executeBootstrapPlan(
         if (hadXbpsArch) (void)setenv("XBPS_ARCH", previousXbpsArch.c_str(), 1);
         else (void)unsetenv("XBPS_ARCH");
     };
+    for (const auto& file : plan.files) {
+        if (!writeBootstrapFile(canonical, file, error)) {
+            restoreXbpsArch();
+            return 2;
+        }
+        std::cout << "[Gamma Installer] Wrote target configuration: /"
+                  << file.relativePath << '\n';
+    }
     for (const auto& command : plan.commands) {
         std::cout << "[Gamma Installer] " << command.purpose << '\n'
                   << "[Gamma Installer] Running: " << renderBootstrapCommand(command) << '\n';

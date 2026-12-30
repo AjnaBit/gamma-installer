@@ -17,11 +17,17 @@ struct BootstrapCommand {
     std::vector<std::string> arguments;
     std::string purpose;
 };
+struct BootstrapFile {
+    std::string relativePath;
+    std::string content;
+    unsigned mode{0644};
+};
 struct BootstrapPlan {
     std::string distribution;
     std::string backend;
     std::string targetRoot;
     std::vector<BootstrapCommand> commands;
+    std::vector<BootstrapFile> files;
     std::vector<std::string> notes;
 };
 class BootstrapBackend {
