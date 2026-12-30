@@ -51,15 +51,27 @@ jobs:
           - distro: Debian
             expected_distro: Debian
             image_url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+            run_install_e2e: true
           - distro: Ubuntu
             expected_distro: Ubuntu
             image_url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+            run_install_e2e: false
           - distro: Arch
             expected_distro: Arch Linux
             image_url: https://fastly.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2
+            run_install_e2e: false
           - distro: Fedora
             expected_distro: Fedora
             image_url: https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+            run_install_e2e: false
+          - distro: Rocky
+            expected_distro: Rocky Linux
+            image_url: https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud-Base.latest.x86_64.qcow2
+            run_install_e2e: false
+          - distro: AlmaLinux
+            expected_distro: AlmaLinux
+            image_url: https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2
+            run_install_e2e: false
 
     steps:
       - name: Checkout source
@@ -79,6 +91,7 @@ jobs:
           IMAGE_URL: ${{ matrix.image_url }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          RUN_INSTALL_E2E: ${{ matrix.run_install_e2e }}
         run: bash tests/vm/run-qemu-cloud-guest.sh
 
       - name: Upload VM logs
@@ -89,5 +102,59 @@ jobs:
           path: |
             ${{ runner.temp }}/gamma-vm-*/serial.log
             ${{ runner.temp }}/gamma-vm-*/guest-test.log
+            ${{ runner.temp }}/gamma-vm-*/installed-first-boot.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  build-i386:
+    name: Linux i386 build for Gamma Legacy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Install 32-bit toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++-multilib
+      - name: Configure i386 build
+        run: cmake -S . -B build-i386 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
+      - name: Build i386 installer
+        run: cmake --build build-i386 --target gamma-installer --parallel 2
+      - name: Verify i386 binary
+        run: |
+          file build-i386/gamma-installer
+          ./build-i386/gamma-installer --version
+      - name: Upload i386 executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-installer-linux-i386
+          path: build-i386/gamma-installer
+          retention-days: 14
+
+  gamma-live-iso:
+    name: Gamma Legacy i386 ISO boot smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Install QEMU and ISO inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils xorriso curl
+      - name: Boot official Gamma Legacy ISO in QEMU
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: bash tests/vm/run-gamma-iso-smoke.sh
+      - name: Upload Gamma VM evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-legacy-i386-vm-evidence
+          path: ${{ runner.temp }}/gamma-legacy-iso-*/
           if-no-files-found: warn
           retention-days: 14
