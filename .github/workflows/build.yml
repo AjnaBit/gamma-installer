@@ -155,6 +155,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gamma-legacy-i386-vm-evidence
-          path: ${{ runner.temp }}/gamma-legacy-iso-*/
+          path: |
+            ${{ runner.temp }}/gamma-legacy-iso-*/gamma-live-screen.ppm
+            ${{ runner.temp }}/gamma-legacy-iso-*/serial.log
+            ${{ runner.temp }}/gamma-legacy-iso-*/monitor.log
+            ${{ runner.temp }}/gamma-legacy-iso-*/boot-catalog.log
           if-no-files-found: warn
           retention-days: 14
