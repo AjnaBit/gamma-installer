@@ -213,7 +213,7 @@ std::optional<BootstrapPlan> makeNativePlan(
             "--releasever=" + request.release,
             "--setopt=reposdir=" + *target + "/etc/yum.repos.d",
             "--setopt=install_weak_deps=False", "install", "@core"},
-            "Install " + distro + " Core packages from official signed repositories."};
+            "Install " + std::string(distro) + " Core packages from official signed repositories."};
         command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
         plan.commands.push_back(std::move(command));
         plan.notes.emplace_back("Uses official BaseOS/AppStream repositories with RPM GPG signature checking enabled.");
@@ -360,7 +360,7 @@ bool writeBootstrapFile(const fs::path& root, const BootstrapFile& file,
 }
 } // namespace
 
-bool BootstrapRegistry::registerBackend} // namespace
+} // namespace
 
 bool BootstrapRegistry::registerBackend(std::unique_ptr<BootstrapBackend> backend) {
     if (!backend || backend->id().empty() || find(backend->id())) return false;
