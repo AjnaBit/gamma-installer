@@ -2,6 +2,7 @@
 #include "gamma/distro/adapter.hpp"
 #include "gamma/source/source.hpp"
 #include "gamma/install/bootstrap.hpp"
+#include "gamma/install/finalize.hpp"
 #include "gamma/ui/wizard.hpp"
 #include <iostream>
 #include <string>
@@ -20,6 +21,98 @@ void printPlan(const gamma::BootstrapPlan& plan) {
                   << "  $ " << gamma::renderBootstrapCommand(command) << '\n';
     std::cout << "Notes:\n";
     for (const auto& note : plan.notes) std::cout << "  - " << note << '\n';
+}
+void printFinalizePlan(const gamma::FinalizePlan& plan) {
+    const auto& request = plan.request;
+    std::cout << "Distribution: " << request.distribution << '\n'
+              << "Target: " << plan.canonicalTarget << '\n'
+              << "Firmware: " << gamma::toString(request.firmware) << '\n'
+              << "Hostname: " << request.hostname << '\n'
+              << "User: " << request.username << '\n'
+              << "Keyboard: " << request.keyboardLayout << '\n'
+              << "Timezone: " << request.timezone << '\n'
+              << "Confirmation: " << plan.confirmation << "\n\n"
+              << "Finalization commands:\n";
+    for (const auto& command : plan.commands)
+        std::cout << "  " << command.purpose << "\n  $ "
+                  << gamma::renderFinalizeCommand(command) << '\n';
+    std::cout << "Notes:\n";
+    for (const auto& note : plan.notes) std::cout << "  - " << note << '\n';
+}
+int handleFinalize(int argc, char* argv[]) {
+    const bool execute = std::string_view(argv[1]) == "--execute-finalize";
+    gamma::FinalizeRequest request;
+    std::string confirmation;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view option(argv[i]);
+        if (option == "--adaptive") {
+            request.enableGammaAdaptive = true;
+            continue;
+        }
+        const bool known = option == "--distro" || option == "--release" ||
+            option == "--target" || option == "--root-uuid" ||
+            option == "--root-fs" || option == "--esp-uuid" ||
+            option == "--esp-mount" || option == "--boot-disk" ||
+            option == "--firmware" || option == "--hostname" ||
+            option == "--full-name" || option == "--username" ||
+            option == "--keyboard-layout" || option == "--keyboard-variant" ||
+            option == "--keyboard-toggle" || option == "--timezone" ||
+            option == "--confirm";
+        if (!known || i + 1 >= argc) {
+            std::cerr << "Unknown option or missing value: " << option << '\n';
+            return 2;
+        }
+        const std::string value(argv[++i]);
+        if (option == "--distro") request.distribution = value;
+        else if (option == "--release") request.release = value;
+        else if (option == "--target") request.targetRoot = value;
+        else if (option == "--root-uuid") request.rootUuid = value;
+        else if (option == "--root-fs") request.rootFilesystem = value;
+        else if (option == "--esp-uuid") request.espUuid = value;
+        else if (option == "--esp-mount") request.espMount = value;
+        else if (option == "--boot-disk") request.bootDisk = value;
+        else if (option == "--firmware") {
+            if (value == "uefi") request.firmware = gamma::FirmwareMode::Uefi;
+            else if (value == "bios") request.firmware = gamma::FirmwareMode::Bios;
+            else {
+                std::cerr << "Firmware must be bios or uefi.\n";
+                return 2;
+            }
+        }
+        else if (option == "--hostname") request.hostname = value;
+        else if (option == "--full-name") request.fullName = value;
+        else if (option == "--username") request.username = value;
+        else if (option == "--keyboard-layout") request.keyboardLayout = value;
+        else if (option == "--keyboard-variant") request.keyboardVariant = value;
+        else if (option == "--keyboard-toggle") request.keyboardToggle = value;
+        else if (option == "--timezone") request.timezone = value;
+        else if (option == "--confirm") confirmation = value;
+    }
+    if (request.distribution.empty() || request.targetRoot.empty() ||
+        request.rootUuid.empty()) {
+        std::cerr << "Required: --distro ID --target PATH --root-uuid UUID --firmware bios|uefi\n";
+        return 2;
+    }
+    std::string error;
+    const auto plan = gamma::createFinalizePlan(request, error);
+    if (!plan) {
+        std::cerr << "Cannot create finalization plan: " << error << '\n';
+        return 2;
+    }
+    printFinalizePlan(*plan);
+    if (!execute) return 0;
+    if (confirmation.empty()) {
+        std::cerr << "Execution requires --confirm with the exact confirmation string shown above.\n";
+        return 2;
+    }
+    std::cout << "\nWARNING: this writes the target system and installs its bootloader.\n";
+    const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
+    if (status != 0) {
+        std::cerr << "Finalization stopped: " << error << '\n';
+        return status;
+    }
+    std::cout << "Finalization completed.\n";
+    return 0;
 }
 int handleBootstrap(int argc, char* argv[]) {
     const bool execute = std::string_view(argv[1]) == "--execute-bootstrap";
@@ -82,11 +175,15 @@ void printHelp() {
               << "  --inspect-source PATH\n  --identify-distro DIR\n\n"
               << "Bootstrap commands:\n"
               << "  --plan-bootstrap --distro ID --release VERSION --target ABSOLUTE_PATH\n"
-              << "      [--repository URL] [--package NAME ...]\n"
               << "  --execute-bootstrap --distro ID --release VERSION --target ABSOLUTE_PATH\n"
               << "      --confirm-target CANONICAL_PATH [--repository URL] [--package NAME ...]\n\n"
-              << "Execution requires root and an empty mounted target filesystem. It does not\n"
-              << "partition, format, mount, configure users/fstab, or install a bootloader.\n";
+              << "Finalization commands:\n"
+              << "  --plan-finalize --distro ID --target PATH --root-uuid UUID --firmware bios|uefi\n"
+              << "  --execute-finalize [same options] --confirm 'FINALIZE ...' [--adaptive]\n"
+              << "      [--release N] [--boot-disk /dev/DEVICE] [--esp-uuid UUID]\n"
+              << "      [--username NAME] [--hostname NAME] [--timezone ZONE]\n\n"
+              << "Finalization execution requires root, mounted target filesystems and an interactive TTY.\n"
+              << "It securely prompts for the new account password.\n";
 }
 }
 
@@ -108,12 +205,18 @@ int main(int argc, char* argv[]) {
                   << "  debian   (debootstrap)\n  ubuntu   (debootstrap)\n"
                   << "  arch     (pacstrap)\n  fedora   (dnf --installroot)\n"
                   << "  alpine   (apk --root)\n  void     (xbps-install -r)\n"
-                  << "Detection-only IDs: opensuse, gentoo, nixos\n";
+                  << "  rocky    (dnf --installroot)\n  almalinux (dnf --installroot)\n"
+                  << "Detection-only IDs: opensuse, gentoo, nixos, linuxmint, pop, zorin, elementary, mx,\n"
+                  << "  manjaro, endeavouros, artix, centos-stream, ol, mageia, openmandriva, solus,\n"
+                  << "  clear-linux-os, pclinuxos\n";
         return 0;
     }
     if (argc > 1 && (std::string_view(argv[1]) == "--plan-bootstrap" ||
                      std::string_view(argv[1]) == "--execute-bootstrap"))
         return handleBootstrap(argc, argv);
+    if (argc > 1 && (std::string_view(argv[1]) == "--plan-finalize" ||
+                     std::string_view(argv[1]) == "--execute-finalize"))
+        return handleFinalize(argc, argv);
     if (argc > 1 && std::string_view(argv[1]) == "--detect-runtime") {
         const gamma::LinuxRuntimeProbe probe;
         const auto d = gamma::detectRuntime(probe);
@@ -147,8 +250,8 @@ int main(int argc, char* argv[]) {
               << "Runtime detection: available (--detect-runtime)\n"
               << "Interactive TUI: available (--wizard)\n"
               << "Source inspection: available (--inspect-source PATH)\n"
-              << "Distribution detection: Debian, Ubuntu, Arch, Fedora, Alpine, Void, openSUSE, Gentoo, NixOS\n"
-              << "Bootstrap backends: Debian, Ubuntu, Arch, Fedora, Alpine, Void\n"
+              << "Distribution detection: extended Linux ID registry\n"
+              << "Bootstrap backends: Debian, Ubuntu, Arch, Fedora, Alpine, Void, Rocky, AlmaLinux\n"
               << "Run --help for safe bootstrap planning and execution.\n";
     return 0;
 }
