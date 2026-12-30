@@ -360,8 +360,6 @@ bool writeBootstrapFile(const fs::path& root, const BootstrapFile& file,
 }
 } // namespace
 
-} // namespace
-
 bool BootstrapRegistry::registerBackend(std::unique_ptr<BootstrapBackend> backend) {
     if (!backend || backend->id().empty() || find(backend->id())) return false;
     backends_.push_back(std::move(backend));
