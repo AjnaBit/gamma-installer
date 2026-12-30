@@ -3,6 +3,8 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 namespace {
 class FakeProbe final : public gamma::SourceProbe {
 public:
@@ -57,5 +59,34 @@ int main() {
     failures += !check(gamma::identifyDistribution(p, "/nixos").distribution == gamma::Distribution::NixOS, "NixOS detection");
     failures += !check(!gamma::identifyDistribution(p, "/empty").recognized(), "unknown remains unknown");
     failures += !check(!gamma::identifyDistribution(p, "/missing").recognized(), "non-directory rejected");
+    const std::vector<std::pair<std::string, std::pair<std::string, gamma::Distribution>>> extra = {
+        {"/mint", {"ID=linuxmint\n", gamma::Distribution::LinuxMint}},
+        {"/pop", {"ID=pop\n", gamma::Distribution::PopOS}},
+        {"/zorin", {"ID=zorin\n", gamma::Distribution::ZorinOS}},
+        {"/elementary", {"ID=elementary\n", gamma::Distribution::ElementaryOS}},
+        {"/mx", {"ID=mx\n", gamma::Distribution::MXLinux}},
+        {"/manjaro", {"ID=manjaro\n", gamma::Distribution::Manjaro}},
+        {"/endeavour", {"ID=endeavouros\n", gamma::Distribution::EndeavourOS}},
+        {"/artix", {"ID=artix\n", gamma::Distribution::ArtixLinux}},
+        {"/rocky", {"ID=rocky\n", gamma::Distribution::RockyLinux}},
+        {"/alma", {"ID=almalinux\n", gamma::Distribution::AlmaLinux}},
+        {"/centos-stream", {"NAME=CentOS Stream\nID=centos\n", gamma::Distribution::CentOSStream}},
+        {"/oracle", {"ID=ol\n", gamma::Distribution::OracleLinux}},
+        {"/mageia", {"ID=mageia\n", gamma::Distribution::Mageia}},
+        {"/openmandriva", {"ID=openmandriva\n", gamma::Distribution::OpenMandriva}},
+        {"/solus", {"ID=solus\n", gamma::Distribution::Solus}},
+        {"/clear", {"ID=clear-linux-os\n", gamma::Distribution::ClearLinux}},
+        {"/pclinuxos", {"ID=pclinuxos\n", gamma::Distribution::PCLinuxOS}}
+    };
+    for (const auto& [path, fixture] : extra) {
+        p.dirs[path] = true;
+        p.files[path + "/etc/os-release"] = fixture.first;
+        failures += !check(gamma::identifyDistribution(p, path).distribution == fixture.second,
+                           (path + " adapter").c_str());
+    }
+    p.dirs["/centos-linux"] = true;
+    p.files["/centos-linux/etc/os-release"] = "NAME=CentOS Linux\nID=centos\n";
+    failures += !check(!gamma::identifyDistribution(p, "/centos-linux").recognized(),
+                       "CentOS Linux is not mislabeled as CentOS Stream");
     return failures == 0 ? 0 : 1;
 }

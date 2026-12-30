@@ -384,15 +384,15 @@ void prepareStorage() {
 }
 
 void bootstrap() {
-    constexpr std::array<const char*, 6> distributions{
-        "debian", "ubuntu", "arch", "fedora", "alpine", "void"
+    constexpr std::array<const char*, 8> distributions{
+        "debian", "ubuntu", "arch", "fedora", "alpine", "void", "rocky", "almalinux"
     };
     std::cout << "\nNative Netinstall bootstrap backends:\n";
     for (std::size_t i = 0; i < distributions.size(); ++i)
         std::cout << "  " << (i + 1) << ". " << distributions[i] << '\n';
 
-    const std::string choice = ask("Select distribution [1-6]: ");
-    if (choice.size() != 1 || choice[0] < '1' || choice[0] > '6') {
+    const std::string choice = ask("Select distribution [1-8]: ");
+    if (choice.size() != 1 || choice[0] < '1' || choice[0] > '8') {
         std::cout << "Invalid selection.\n";
         return;
     }
@@ -400,7 +400,10 @@ void bootstrap() {
     gamma::BootstrapRequest request;
     request.distribution = distributions[static_cast<std::size_t>(choice[0] - '1')];
     if (request.distribution != "arch" && request.distribution != "void") {
-        request.release = ask("Release/branch (e.g. trixie, noble, 45, v3.23): ");
+        request.release = ask("Release/branch (e.g. trixie, noble, 45, v3.25, 10): ");
+        if (request.release.empty() &&
+            (request.distribution == "rocky" || request.distribution == "almalinux"))
+            request.release = "10";
     }
     request.targetRoot = ask("Existing empty mounted target path (e.g. /mnt/gamma-root): ");
     if (request.targetRoot.empty()) {
@@ -422,6 +425,10 @@ void bootstrap() {
     for (const auto& command : plan->commands)
         std::cout << "\n" << command.purpose << "\n$ "
                   << gamma::renderBootstrapCommand(command) << '\n';
+    for (const auto& file : plan->files)
+        std::cout << "Target config preview: /" << file.relativePath << " ("
+                  << file.content.size() << " bytes, mode " << std::oct
+                  << file.mode << std::dec << ")\n";
     for (const auto& note : plan->notes)
         std::cout << " - " << note << '\n';
 
@@ -446,23 +453,27 @@ void bootstrap() {
 
 
 void finalizeSystem() {
-    constexpr std::array<const char*, 6> distributions{
-        "debian", "ubuntu", "arch", "fedora", "alpine", "void"
+    constexpr std::array<const char*, 8> distributions{
+        "debian", "ubuntu", "arch", "fedora", "alpine", "void", "rocky", "almalinux"
     };
     std::cout << "\nComplete an existing base-system deployment:\n";
     for (std::size_t i = 0; i < distributions.size(); ++i)
         std::cout << "  " << (i + 1) << ". " << distributions[i] << '\n';
 
-    const std::string choice = ask("Select target distribution [1-6]: ");
-    if (choice.size() != 1 || choice[0] < '1' || choice[0] > '6') {
+    const std::string choice = ask("Select target distribution [1-8]: ");
+    if (choice.size() != 1 || choice[0] < '1' || choice[0] > '8') {
         std::cout << "Invalid selection.\n";
         return;
     }
 
     gamma::FinalizeRequest request;
     request.distribution = distributions[static_cast<std::size_t>(choice[0] - '1')];
-    if (request.distribution == "fedora")
-        request.release = ask("Fedora release number (for example 45): ");
+    if (request.distribution == "fedora" || request.distribution == "rocky" ||
+        request.distribution == "almalinux") {
+        request.release = ask("Release number (Fedora 45, Rocky/Alma 10): ");
+        if (request.release.empty() && request.distribution != "fedora")
+            request.release = "10";
+    }
 
     request.targetRoot = ask("Mounted target root (for example /mnt/gamma-root): ");
     if (request.targetRoot.empty()) return;

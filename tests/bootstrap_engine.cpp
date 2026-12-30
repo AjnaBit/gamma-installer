@@ -29,7 +29,8 @@ int main() {
     std::string error;
     const std::vector<std::pair<std::string, std::string>> supported = {
         {"debian", "trixie"}, {"ubuntu", "noble"}, {"arch", ""},
-        {"fedora", "42"}, {"alpine", "v3.23"}, {"void", ""}
+        {"fedora", "42"}, {"alpine", "v3.23"}, {"void", ""},
+        {"rocky", "10"}, {"almalinux", "10"}
     };
     for (const auto& [distro, release] : supported) {
         const auto target = root / distro;
@@ -40,6 +41,15 @@ int main() {
             failures += !check(!plan->commands.empty(), (distro + " has a native command").c_str());
             failures += !check(plan->targetRoot == fs::canonical(target).string(),
                                (distro + " target canonicalized").c_str());
+            if (distro == "rocky" || distro == "almalinux") {
+                failures += !check(plan->files.size() == 1 &&
+                                   plan->files.front().relativePath == "etc/yum.repos.d/gamma-installer.repo",
+                                   (distro + " writes official repository configuration").c_str());
+                if (!plan->files.empty())
+                    failures += !check(plan->files.front().content.find("gpgcheck=1") != std::string::npos &&
+                                       plan->files.front().content.find("$basearch") != std::string::npos,
+                                       (distro + " keeps RPM signature checks enabled").c_str());
+            }
         }
     }
     auto debian = requestFor(root / "debian", "debian", "trixie");
