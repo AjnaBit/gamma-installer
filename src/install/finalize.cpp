@@ -1,5 +1,5 @@
 #include "gamma/install/finalize.hpp"
-#include "gamma/install/adaptive.hpp""
+#include "gamma/install/adaptive.hpp"
 
 #include <algorithm>
 #include <cerrno>

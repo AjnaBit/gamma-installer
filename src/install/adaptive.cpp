@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
@@ -246,8 +247,9 @@ AdaptiveHardware detectAdaptiveHardware() {
                 name.rfind("zram", 0) == 0 || name.rfind("dm-", 0) == 0)
                 continue;
             const std::string value = readFile(it->path() / "queue/rotational");
-            const std::string clean = value.empty() ? "" :
-                value.substr(value.find_first_not_of(" \t\r\n"));
+            const auto first = value.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) continue;
+            const std::string clean = value.substr(first);
             if (clean.rfind("0", 0) == 0) rotational.push_back(false);
             else if (clean.rfind("1", 0) == 0) rotational.push_back(true);
         }
