@@ -4,15 +4,17 @@ This document defines the implementation path for turning the current native bas
 
 ## Current verified scope
 
-The 1.0 code now contains a lightweight TUI storage preparation flow (manual cfdisk, ext4/XFS root formatting, optional FAT32 ESP formatting and mount), six native base bootstrap backends, and six distribution-specific finalization profiles. The finalizer writes fstab/identity files, creates an administrator account, installs networking/kernel/initramfs/GRUB packages, and performs artifact checks. These code paths are not yet end-to-end VM-certified.
+The 1.0 code now contains a lightweight TUI storage preparation flow (manual cfdisk, ext4/XFS root formatting, optional FAT32 ESP formatting and mount), eight native base bootstrap backends, and eight distribution-specific finalization profiles. Rocky Linux 10 and AlmaLinux 10 use dedicated DNF installroot repo files with RPM signature checks enabled. The finalizer also exposes a CLI plan/execute path for automation and tests. The finalizer writes fstab/identity files, creates an administrator account, installs networking/kernel/initramfs/GRUB packages, and performs artifact checks. These code paths are not yet end-to-end VM-certified.
 
-openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not be described as installable until it has a backend and a successful disposable-VM bootstrap test.
+openSUSE, Gentoo, NixOS, Linux Mint, Pop!_OS, Zorin OS, elementary OS, MX Linux, Manjaro, EndeavourOS, Artix, CentOS Stream, Oracle Linux, Mageia, OpenMandriva, Solus, Clear Linux and PCLinuxOS are currently detection-only. A distribution must not be described as installable until it has a native backend and a successful disposable-VM install/first-boot acceptance run.
 
 ## Release-line milestones
 
 ### 1.0-A — VM coverage and backend verification
-- Keep the existing Debian, Ubuntu, Arch and Fedora QEMU jobs.
-- Add Alpine and openSUSE guest coverage after their cloud-image boot, SSH account and cloud-init paths are encoded and verified.
+- Keep Debian, Ubuntu, Arch and Fedora QEMU guest checks, and add Rocky Linux 10 and AlmaLinux 10.
+- Run a Debian blank-disk BIOS install to a secondary qcow2 disk, finalize user/kernel/initramfs/GRUB, reboot without the cloud image, and assert the serial login prompt.
+- Run the official Gamma Legacy 2.7.2 i386 ISO under QEMU and preserve the screenshot/serial evidence. This is a live-ISO boot smoke, not a Gamma install test.
+- Build the Gamma Installer executable as i386 in a separate CI job.
 - Add Gentoo using its official cloud-init image variant; its image requires an EFI-capable QEMU setup.
 - Add Void and NixOS only after selecting reproducible, upstream-traceable VM images and a reliable guest provisioning method. Do not substitute unverified third-party images.
 - Separate detected, bootstrap-planned, bootstrap-executed and boot-tested status in reports.
@@ -34,7 +36,7 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 - Test failure, interruption and rollback behavior in disposable VMs.
 
 ### 1.0-D — Base deployment
-- Execute the selected distro-native bootstrap backend (implemented for the six current backends).
+- Execute the selected distro-native bootstrap backend (implemented for the eight current backends).
 - Validate repository metadata and package signatures using upstream defaults.
 - Record package-manager output and installation state.
 - Mount required virtual filesystems for chroot/configuration phases.
@@ -49,7 +51,7 @@ openSUSE, Gentoo and NixOS are currently detection-only. A distribution must not
 
 ### 1.0-F — Bootloader and first boot
 - Detect firmware mode (BIOS/UEFI) and architecture.
-- Install/configure GRUB through the six distro-specific finalization profiles (UEFI x86_64 fallback path; Secure Boot remains out of scope).
+- Install/configure GRUB through the eight distro-specific finalization profiles (UEFI x86_64 fallback path; Secure Boot remains out of scope).
 - Generate boot entries and verify referenced kernel/initramfs paths.
 - Unmount cleanly, reboot the disposable VM from the installed disk, and verify first boot.
 - A backend is labelled complete installer only after this end-to-end test passes.
@@ -71,13 +73,14 @@ A clean QEMU guest must boot the installer, let the tester select a target disk 
 
 ## Current interactive 1.0.0 entry point
 
-The current build includes a lightweight TTY wizard (`--wizard`, also launched automatically when no arguments are supplied from an interactive terminal). It can display runtime diagnostics, inspect ISO 9660 or recognized mounted-media layouts, launch cfdisk against a verified whole-disk block device after exact-path confirmation, and plan/execute the existing native base-system bootstrap backends.
+The current build includes a lightweight TTY wizard (`--wizard`, also launched automatically when no arguments are supplied from an interactive terminal). It can display runtime diagnostics, inspect ISO 9660 or recognized mounted-media layouts, launch cfdisk against a verified whole-disk block device after exact-path confirmation, plan/execute eight native base-system bootstrap backends, and plan/execute finalization from CLI for automated acceptance testing.
 
 This is a usable **base-bootstrap workflow**, not yet the complete installation acceptance target:
 - cfdisk remains a manual partition editor; the TUI now formats ext4/XFS root and FAT32 ESP partitions after typed confirmation and mounts the target.
 - ISO inspection does not mean that arbitrary ISO media can be consumed as a package source. Local-ISO deployment remains unimplemented.
 - Netinstall bootstraps the base root; a new finalization wizard applies distro-specific kernel/initramfs, account, networking and GRUB steps. Those steps still require full VM first-boot validation.
 - Initramfs runtime detection exists, but a dedicated initramfs image/runtime with all required tools has not yet been built and tested.
+- Gamma Adaptive Tuning is integrated as an optional finalization step and follows Gamma's live-profile migration policy; see [GAMMA_ADAPTIVE_TUNING.md](GAMMA_ADAPTIVE_TUNING.md).
 
 
 ## Distribution-native workflow references
@@ -87,6 +90,7 @@ The native workflow requirements are now documented for every existing bootstrap
 - Ubuntu: Ubuntu release/mirror and package profile on top of debootstrap, Ubuntu kernel/initramfs and signed EFI boot path where required.
 - Arch: `pacstrap`, `genfstab`, `arch-chroot`, mkinitcpio and GRUB.
 - Fedora: DNF installroot/releasever/repository configuration, kernel/dracut and Fedora GRUB/shim layout.
+- Rocky Linux / AlmaLinux: DNF installroot with explicit upstream BaseOS/AppStream repository files, RPM GPG checks, kernel-core/dracut and GRUB2.
 - Alpine: `apk --root` versus the native `setup-alpine`/`setup-disk` System Disk path and `mkinitfs`.
 - Void: XBPS architecture/repository/key requirements, `xgenfstab`, `xchroot`, dracut and GRUB.
 

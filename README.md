@@ -30,12 +30,14 @@ The storage wizard does not create the partition table itself: the user uses cfd
 | Fedora | `dnf --installroot` | Core group bootstrap |
 | Alpine Linux | `apk --root` | `alpine-base` bootstrap |
 | Void Linux | `xbps-install -r` | `base-system` bootstrap |
+| Rocky Linux 10 | `dnf --installroot` | BaseOS + AppStream with RPM GPG checking |
+| AlmaLinux 10 | `dnf --installroot` | BaseOS + AppStream with RPM GPG checking |
 
-Installed-system identification also recognizes openSUSE, Gentoo and NixOS. Those three are detection-only and do not have native bootstrap/finalization profiles.
+Installed-system identification also recognizes openSUSE, Gentoo, NixOS, Linux Mint, Pop!_OS, Zorin OS, elementary OS, MX Linux, Manjaro, EndeavourOS, Artix, CentOS Stream, Oracle Linux, Mageia, OpenMandriva, Solus, Clear Linux and PCLinuxOS. These extra IDs are **detection-only** unless separately listed in the native backend table; ID-family similarity is not treated as install support.
 
 ## Finalization profiles
 
-The TUI includes a distribution-specific finalizer for the six current bootstrap backends:
+The TUI includes a distribution-specific finalizer for the eight current bootstrap backends:
 
 - Debian: APT, Debian kernel, initramfs-tools and GRUB.
 - Ubuntu: APT, Ubuntu kernel, initramfs-tools and GRUB.
@@ -43,8 +45,12 @@ The TUI includes a distribution-specific finalizer for the six current bootstrap
 - Fedora: DNF installroot, dracut and GRUB2.
 - Alpine: apk, mkinitfs and GRUB.
 - Void: XBPS, dracut and GRUB.
+- Rocky Linux: DNF, kernel-core, dracut and GRUB2.
+- AlmaLinux: DNF, kernel-core, dracut and GRUB2.
 
-The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone, creates a user and prompts for the password interactively, enables networking and verifies kernel/initramfs/GRUB outputs. BIOS mode checks that the selected boot disk is the parent disk of the mounted root partition. UEFI currently uses the x86_64 removable/fallback GRUB path and does not configure Secure Boot.
+The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone/keyboard, creates a user and prompts for the password interactively, enables networking and verifies kernel/initramfs/GRUB outputs. Debian i386 BIOS finalization is supported when running the 32-bit build; the other initial profiles remain x86_64, and UEFI remains x86_64-only.
+
+The optional **Gamma Adaptive Tuning** step detects live RAM, CPU threads, battery presence and rotational storage. It selects the ultra-low/low/balanced/standard profile, configures existing ZRAM/TLP/preload/EarlyOOM services according to Gamma's policy, writes `/etc/gamma/adaptive-tuning.conf`, and migrates `/home/gamma/.e` to the new user when present. It does not install optional tuning packages that are absent from the target. See [docs/GAMMA_ADAPTIVE_TUNING.md](docs/GAMMA_ADAPTIVE_TUNING.md). BIOS mode checks that the selected boot disk is the parent disk of the mounted root partition. UEFI currently uses the x86_64 removable/fallback GRUB path and does not configure Secure Boot.
 
 **These are implemented code paths, not yet a claim of complete tested support.** Host-native utilities are required for the selected backend; for example, Fedora finalization needs DNF on the live host, Alpine needs apk, and Void needs compatible XBPS plus its trusted signing keys.
 
@@ -60,14 +66,15 @@ The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab u
 
 ## Important scope and validation boundary
 
-The current 1.0.0 code now includes storage preparation, six native base bootstrap plans, and six post-bootstrap finalization profiles. However, it is **not yet certified as a 100% complete installer**:
+The current 1.0.0 code now includes storage preparation, eight native base bootstrap plans, and eight post-bootstrap finalization profiles. The CI pipeline is being expanded with a Debian blank-disk BIOS install/first-boot acceptance test, Rocky/Alma cloud guest checks, an i386 executable build, and a separate Gamma Legacy ISO QEMU boot smoke. These jobs must finish successfully before those checks are considered passed.
 
-- Full end-to-end QEMU installation and first-boot validation have not yet passed for all six distributions.
+- The Debian blank-disk job is the first full installation path; it does not certify the other distro backends.
+- Gamma's official i386 ISO boot smoke only verifies that the live ISO starts under QEMU; it does not run Gamma Installer to install Gamma onto a blank disk.
 - Local ISO installation is not implemented; ISO inspection only recognizes ISO 9660 or known mounted-media layouts.
-- A dedicated Gamma Initramfs/Early Userspace runtime image has not been built and tested.
+- A dedicated Gamma Initramfs/Early Userspace installer runtime image has not been built and tested.
 - Secure Boot, cross-architecture installation, swap, Btrfs subvolumes, LVM, LUKS and RAID are outside the current automated path.
 - UEFI finalization currently targets x86_64 firmware only.
-- The current CI VM matrix detects installed cloud guests; it does not yet run the full installer against a disposable blank disk and reboot the result.
+- The CI matrix performs installed-cloud-guest checks for Debian, Ubuntu, Arch, Fedora, Rocky and AlmaLinux; the Debian entry additionally runs the disposable blank-disk and first-boot path. This is not equivalent to full install certification for every matrix entry.
 
 Do not install on a machine containing important data until the matching distribution/firmware path has passed the disposable-VM first-boot acceptance test.
 

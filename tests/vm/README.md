@@ -2,7 +2,7 @@
 
 The automated CI matrix and the manual integration plan cover different runtime targets.
 
-## Automated v0.6.0 cloud-guest matrix
+## Automated cloud-guest and install matrix
 
 On every push to `main` and on manual workflow dispatch, GitHub Actions runs one QEMU guest job for each distribution:
 
@@ -12,12 +12,16 @@ On every push to `main` and on manual workflow dispatch, GitHub Actions runs one
 | Ubuntu 24.04 LTS | Official Ubuntu Noble server cloud image | InstalledSystem |
 | Arch Linux | Arch Linux cloud image | InstalledSystem |
 | Fedora 45 | Official Fedora Cloud Base image | InstalledSystem |
+| Rocky Linux 10 | Official Rocky GenericCloud image | InstalledSystem |
+| AlmaLinux 10 | Official AlmaLinux GenericCloud image | InstalledSystem |
 
-Each job downloads its image, creates a disposable qcow2 overlay, boots the guest under QEMU, provisions a temporary SSH key using cloud-init, and waits for the guest to become reachable. It then installs the native build tools, checks out the exact commit under test, builds Gamma Installer, runs CTest, and invokes `run-guest-test.sh` to verify runtime and distribution detection.
+Each job downloads its upstream cloud image, creates disposable qcow2 disks, boots under QEMU, provisions a temporary SSH key using cloud-init, and runs a native build, CTest, runtime check and distro identification. The Debian matrix entry also attaches a blank secondary disk, partitions/formats it inside the guest, runs Gamma's Debian netinstall + finalization CLI, unmounts the target, then boots the new disk and checks for the `gamma-vm login:` serial prompt.
 
 QEMU uses KVM when the runner exposes `/dev/kvm`; otherwise it uses TCG software emulation. The VM job timeout is 60 minutes. Guest serial output and test logs are uploaded as artifacts even when a job fails.
 
-The automated matrix currently tests **installed cloud guests only**. A successful run does not prove Live ISO, EarlyBoot/initramfs, Recovery, BIOS/UEFI, other architectures, or all releases. Cloud images are rolling or versioned upstream images, so consult the job logs to identify the exact image used in a run.
+The Debian entry is the first full BIOS blank-disk install/first-boot test. The other cloud entries still test the preinstalled guest environment only. A separate `gamma-live-iso` job downloads the official Gamma Legacy 2.7.2 i386 ISO, verifies its SHA-256/El Torito catalog, boots it under QEMU and stores a VGA screenshot. The i386 build job compiles the Gamma Installer binary for 32-bit x86.
+
+These jobs do not yet prove local ISO deployment, EarlyBoot/initramfs, Recovery, UEFI first boot, or a complete Gamma installation. Cloud images are rolling or versioned upstream images, so consult the job logs to identify the exact image used in a run.
 
 ## Manual Live and Recovery testing
 
