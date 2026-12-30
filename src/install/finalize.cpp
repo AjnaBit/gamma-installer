@@ -1,4 +1,5 @@
 #include "gamma/install/finalize.hpp"
+#include "gamma/install/adaptive.hpp""
 
 #include <algorithm>
 #include <cerrno>
@@ -376,8 +377,9 @@ bool verifyBootArtifacts(const FinalizePlan& plan, std::string& error) {
                 std::string(initrd ? "yes" : "no") + ").";
         return false;
     }
-    const fs::path grubConfig = plan.request.distribution == "fedora"
-        ? boot / "grub2/grub.cfg" : boot / "grub/grub.cfg";
+    const bool rpmGrub = plan.request.distribution == "fedora" ||
+        plan.request.distribution == "rocky" || plan.request.distribution == "almalinux";
+    const fs::path grubConfig = rpmGrub ? boot / "grub2/grub.cfg" : boot / "grub/grub.cfg";
     if (!fs::is_regular_file(grubConfig, ec) || ec) {
         error = "GRUB configuration was not created: " + grubConfig.string();
         return false;
@@ -449,8 +451,9 @@ std::optional<FinalizePlan> createFinalizePlan(
         error = "No complete finalization profile exists for this distribution.";
         return std::nullopt;
     }
-    if (request.distribution == "fedora" && !safeToken(request.release)) {
-        error = "Fedora finalization requires a valid release number.";
+    if ((request.distribution == "fedora" || request.distribution == "rocky" ||
+         request.distribution == "almalinux") && !safeToken(request.release)) {
+        error = "RPM-based finalization requires a valid release number.";
         return std::nullopt;
     }
     if (!safeToken(request.hostname) || request.hostname.size() > 63) {
@@ -495,8 +498,22 @@ std::optional<FinalizePlan> createFinalizePlan(
         return std::nullopt;
     }
     struct utsname machineInfo {};
-    if (uname(&machineInfo) != 0 || std::string(machineInfo.machine) != "x86_64") {
-        error = "The initial native finalization profiles currently support x86_64 hosts only.";
+    if (uname(&machineInfo) != 0) {
+        error = "Cannot determine the live host architecture.";
+        return std::nullopt;
+    }
+    const std::string hostArchitecture = machineInfo.machine;
+    const bool hostX86_64 = hostArchitecture == "x86_64";
+    const bool hostX86_32 = hostArchitecture == "i386" || hostArchitecture == "i486" ||
+                            hostArchitecture == "i586" || hostArchitecture == "i686";
+    const bool debianI386Bios = hostX86_32 && request.distribution == "debian" &&
+                                request.firmware == FirmwareMode::Bios;
+    if (!hostX86_64 && !debianI386Bios) {
+        error = "This build supports x86_64 targets, plus Debian i386 in BIOS mode.";
+        return std::nullopt;
+    }
+    if (request.firmware == FirmwareMode::Uefi && !hostX86_64) {
+        error = "UEFI finalization currently requires an x86_64 live host.";
         return std::nullopt;
     }
     if (request.firmware == FirmwareMode::Uefi) {
@@ -529,12 +546,18 @@ std::optional<FinalizePlan> createFinalizePlan(
         (request.keyboardToggle == "none" ? std::string{} :
          "    Option \"XkbOptions\" \"" + request.keyboardToggle + "\"\n") +
         "EndSection\n";
-    plan.notes = {
+    if (request.enableGammaAdaptive) {
+        plan.adaptiveHardware = detectAdaptiveHardware();
+        const auto adaptiveDecision = makeAdaptiveTuningDecision(plan.adaptiveHardware);
+        plan.notes.emplace_back("Gamma Adaptive Tuning will apply the " +
+            adaptiveDecision.profile + " profile and migrate the live Moksha .e profile when available.");
+    }
+    plan.notes.insert(plan.notes.end(), {
         "The target root and EFI System Partition (if used) must already be formatted and mounted.",
         "The finalizer installs a kernel, initramfs tooling, networking, sudo and GRUB using native distribution tools.",
         "UEFI Secure Boot policy is not configured by this initial finalizer.",
         "This operation writes fstab, hostname, locale, timezone, sudoers and user configuration in the target."
-    };
+    });
 
     const std::string root = *target;
     const bool uefi = request.firmware == FirmwareMode::Uefi;
@@ -542,7 +565,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     if (request.distribution == "debian") {
         chrootAdd(plan.commands, root, {"apt-get", "update"}, "Refresh Debian target package metadata.");
         std::vector<std::string> install{"apt-get", "install", "-y", "systemd-sysv",
-            "linux-image-amd64", "initramfs-tools", "locales", "tzdata", "sudo", "network-manager", "xkb-data"};
+            (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "network-manager", "xkb-data"};
         install.push_back(uefi ? "grub-efi-amd64" : "grub-pc");
         chrootAdd(plan.commands, root, std::move(install), "Install Debian kernel, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"update-initramfs", "-u", "-k", "all"},
@@ -612,6 +635,27 @@ std::optional<FinalizePlan> createFinalizePlan(
                       "Install Fedora BIOS GRUB to the confirmed whole disk.");
         chrootAdd(plan.commands, root, {"grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"},
                   "Generate Fedora GRUB configuration.");
+    } else if (request.distribution == "rocky" || request.distribution == "almalinux") {
+        std::vector<std::string> install{"-y", "--installroot=" + root,
+            "--releasever=" + request.release, "install", "kernel-core", "dracut", "tzdata",
+            "NetworkManager", "sudo", "grub2-tools", "xkeyboard-config"};
+        if (uefi) {
+            install.push_back("grub2-efi-x64");
+            install.push_back("shim-x64");
+        } else install.push_back("grub2-pc");
+        add(plan.commands, "dnf", std::move(install),
+            "Install " + request.distribution + " kernel, dracut, networking and GRUB packages into the target root.");
+        chrootAdd(plan.commands, root, {"dracut", "--regenerate-all", "--force"},
+                  "Generate target initramfs images with dracut.");
+        if (uefi)
+            chrootAdd(plan.commands, root, {"grub2-install", "--target=x86_64-efi",
+                "--efi-directory=" + request.espMount, "--bootloader-id=Gamma", "--no-nvram", "--removable"},
+                "Install target UEFI GRUB to the fallback EFI path.");
+        else
+            chrootAdd(plan.commands, root, {"grub2-install", "--target=i386-pc", "--recheck", request.bootDisk},
+                      "Install target BIOS GRUB to the confirmed whole disk.");
+        chrootAdd(plan.commands, root, {"grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"},
+                  "Generate target GRUB configuration.");
     } else if (request.distribution == "alpine") {
         std::vector<std::string> install{"--root", root, "add",
             "linux-lts", "mkinitfs", "tzdata", "networkmanager", "sudo", "grub", "xkeyboard-config"};
@@ -769,7 +813,8 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
         error = "systemctl is required on the live host to enable NetworkManager offline.";
         return 2;
     }
-    if (plan.request.distribution == "fedora" && !executableAvailable("dnf")) {
+    if ((plan.request.distribution == "fedora" || plan.request.distribution == "rocky" ||
+         plan.request.distribution == "almalinux") && !executableAvailable("dnf")) {
         error = "DNF is missing from the live host.";
         return 2;
     }
@@ -913,6 +958,13 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
     fs::create_symlink(fs::path("/usr/share/zoneinfo") / plan.request.timezone, localtime, timezoneError);
     if (timezoneError) {
         error = "Cannot configure target timezone: " + timezoneError.message();
+        return 2;
+    }
+
+    if (plan.request.enableGammaAdaptive &&
+        !applyGammaAdaptiveTuning(plan.canonicalTarget, plan.request.username,
+                                  plan.adaptiveHardware, error)) {
+        error = "Gamma Adaptive Tuning failed: " + error;
         return 2;
     }
 

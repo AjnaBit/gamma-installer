@@ -81,6 +81,16 @@ int main() {
     failures += !check(bios && bios->fstab.find("vfat") == std::string::npos,
                        "BIOS plan does not create an ESP entry");
 
+    auto adaptiveRequest = requestFor(base / "debian", "debian");
+    adaptiveRequest.enableGammaAdaptive = true;
+    auto adaptivePlan = gamma::createFinalizePlan(adaptiveRequest, error);
+    failures += !check(adaptivePlan &&
+                       std::any_of(adaptivePlan->notes.begin(), adaptivePlan->notes.end(),
+                           [](const std::string& note) {
+                               return note.find("Gamma Adaptive Tuning") != std::string::npos;
+                           }),
+                       "optional Gamma Adaptive plan is included");
+
     auto invalid = requestFor(base / "debian", "debian");
     invalid.username = "-bad";
     failures += !check(!gamma::createFinalizePlan(invalid, error), "option-like username rejected");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gamma/install/bootstrap.hpp"
+#include "gamma/install/adaptive.hpp"
 
 #include <optional>
 #include <string>
@@ -28,6 +29,7 @@ struct FinalizeRequest {
     std::string keyboardToggle{"grp:alt_shift_toggle"};
     std::string timezone{"Etc/UTC"};
     FirmwareMode firmware{FirmwareMode::Uefi};
+    bool enableGammaAdaptive{false};
 };
 
 struct FinalizeCommand {
@@ -42,6 +44,7 @@ struct FinalizePlan {
     std::string confirmation;
     std::string fstab;
     std::string keyboardConfig;
+    AdaptiveHardware adaptiveHardware;
     std::vector<FinalizeCommand> commands;
     std::vector<std::string> notes;
 };

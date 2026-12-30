@@ -3,6 +3,7 @@
 #include "gamma/distro/adapter.hpp"
 #include "gamma/install/bootstrap.hpp"
 #include "gamma/install/finalize.hpp"
+#include "gamma/install/adaptive.hpp"
 #include "gamma/runtime/detector.hpp"
 #include "gamma/source/source.hpp"
 
@@ -533,6 +534,15 @@ void finalizeSystem() {
     request.timezone = ask("Timezone (default Africa/Algiers): ");
     if (request.timezone.empty()) request.timezone = "Africa/Algiers";
 
+    const bool liveMokshaProfile = fs::is_directory("/home/gamma/.e");
+    const std::string adaptiveChoice = ask(
+        liveMokshaProfile
+            ? "Apply Gamma Adaptive Tuning and migrate Moksha settings? [Y/n]: "
+            : "Apply optional Gamma Adaptive Tuning? [y/N]: ");
+    request.enableGammaAdaptive = liveMokshaProfile
+        ? (adaptiveChoice.empty() || adaptiveChoice == "y" || adaptiveChoice == "Y")
+        : (adaptiveChoice == "y" || adaptiveChoice == "Y");
+
     const auto plan = gamma::createFinalizePlan(request, error);
     if (!plan) {
         std::cout << "Cannot create finalization plan: " << error << '\n';
@@ -547,7 +557,16 @@ void finalizeSystem() {
               << "Full name: " << (request.fullName.empty() ? "(not set)" : request.fullName) << '\n'
               << "Username: " << request.username << '\n'
               << "Keyboard: " << request.keyboardLayout << " (" << request.keyboardToggle << ")\n"
-              << "Timezone: " << request.timezone << "\n\n";
+              << "Timezone: " << request.timezone << "\n";
+    if (request.enableGammaAdaptive) {
+        const auto decision = gamma::makeAdaptiveTuningDecision(plan->adaptiveHardware);
+        std::cout << "Gamma Adaptive: " << decision.profile
+                  << " (RAM " << plan->adaptiveHardware.ramMb << " MiB, CPU threads "
+                  << plan->adaptiveHardware.cpuThreads << ", battery "
+                  << (plan->adaptiveHardware.hasBattery ? "yes" : "no")
+                  << ", storage " << plan->adaptiveHardware.storage << ")\n";
+    }
+    std::cout << '\n';
     for (const auto& note : plan->notes) std::cout << " - " << note << '\n';
     std::cout << "\nCommands to execute:\n";
     for (const auto& command : plan->commands)
