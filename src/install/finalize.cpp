@@ -447,7 +447,8 @@ std::optional<FinalizePlan> createFinalizePlan(
     if (!target) return std::nullopt;
     if (request.distribution != "debian" && request.distribution != "ubuntu" &&
         request.distribution != "arch" && request.distribution != "fedora" &&
-        request.distribution != "alpine" && request.distribution != "void") {
+        request.distribution != "alpine" && request.distribution != "void" &&
+        request.distribution != "rocky" && request.distribution != "almalinux") {
         error = "No complete finalization profile exists for this distribution.";
         return std::nullopt;
     }
@@ -564,7 +565,9 @@ std::optional<FinalizePlan> createFinalizePlan(
 
     if (request.distribution == "debian") {
         chrootAdd(plan.commands, root, {"apt-get", "update"}, "Refresh Debian target package metadata.");
-        std::vector<std::string> install{"apt-get", "install", "-y", "systemd-sysv",
+        std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
+            "apt-get", "-o", "Dpkg::Options::=--force-confdef",
+            "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
             (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "network-manager", "xkb-data"};
         install.push_back(uefi ? "grub-efi-amd64" : "grub-pc");
         chrootAdd(plan.commands, root, std::move(install), "Install Debian kernel, initramfs, networking and GRUB packages.");
@@ -581,7 +584,9 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Debian GRUB configuration.");
     } else if (request.distribution == "ubuntu") {
         chrootAdd(plan.commands, root, {"apt-get", "update"}, "Refresh Ubuntu target package metadata.");
-        std::vector<std::string> install{"apt-get", "install", "-y", "systemd-sysv",
+        std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
+            "apt-get", "-o", "Dpkg::Options::=--force-confdef",
+            "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
             "linux-generic", "initramfs-tools", "locales", "tzdata", "sudo", "network-manager"};
         if (uefi) {
             install.push_back("grub-efi-amd64");

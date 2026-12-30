@@ -43,7 +43,7 @@ int main() {
     if (ec) return 2;
 
     int failures = 0;
-    for (const auto* distro : {"debian", "ubuntu", "arch", "fedora", "alpine", "void"}) {
+    for (const auto* distro : {"debian", "ubuntu", "arch", "fedora", "alpine", "void", "rocky", "almalinux"}) {
         const auto root = base / distro;
         fs::create_directories(root, ec);
         auto request = requestFor(root, distro);
@@ -72,6 +72,29 @@ int main() {
     }
 
     std::string error;
+
+    auto debianUefi = requestFor(base / "debian", "debian");
+    auto debianUefiPlan = gamma::createFinalizePlan(debianUefi, error);
+    failures += !check(debianUefiPlan &&
+        std::any_of(debianUefiPlan->commands.begin(), debianUefiPlan->commands.end(),
+            [](const gamma::FinalizeCommand& command) {
+                const auto rendered = gamma::renderFinalizeCommand(command);
+                return rendered.find("DEBIAN_FRONTEND=noninteractive") != std::string::npos &&
+                       rendered.find("Dpkg::Options::=--force-confdef") != std::string::npos &&
+                       rendered.find("Dpkg::Options::=--force-confold") != std::string::npos;
+            }),
+        "Debian APT install is noninteractive and preserves local conffiles");
+
+    auto ubuntu = requestFor(base / "ubuntu", "ubuntu");
+    auto ubuntuPlan = gamma::createFinalizePlan(ubuntu, error);
+    failures += !check(ubuntuPlan &&
+        std::any_of(ubuntuPlan->commands.begin(), ubuntuPlan->commands.end(),
+            [](const gamma::FinalizeCommand& command) {
+                const auto rendered = gamma::renderFinalizeCommand(command);
+                return rendered.find("DEBIAN_FRONTEND=noninteractive") != std::string::npos &&
+                       rendered.find("Dpkg::Options::=--force-confold") != std::string::npos;
+            }),
+        "Ubuntu APT install is noninteractive and preserves local conffiles");
 
     auto debian = requestFor(base / "debian", "debian");
     debian.firmware = gamma::FirmwareMode::Bios;
