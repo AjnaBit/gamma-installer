@@ -7,7 +7,11 @@
 namespace gamma {
 enum class Distribution {
     Unknown, Debian, Ubuntu, ArchLinux, Fedora, Alpine, VoidLinux,
-    OpenSUSE, Gentoo, NixOS
+    OpenSUSE, Gentoo, NixOS,
+    LinuxMint, PopOS, ZorinOS, ElementaryOS, MXLinux,
+    Manjaro, EndeavourOS, ArtixLinux,
+    RockyLinux, AlmaLinux, CentOSStream, OracleLinux,
+    Mageia, OpenMandriva, Solus, ClearLinux, PCLinuxOS
 };
 [[nodiscard]] const char* toString(Distribution distribution) noexcept;
 struct DistributionProfile {

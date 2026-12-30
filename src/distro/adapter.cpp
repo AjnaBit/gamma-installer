@@ -16,6 +16,23 @@ const char* toString(Distribution d) noexcept {
     case Distribution::OpenSUSE: return "openSUSE";
     case Distribution::Gentoo: return "Gentoo";
     case Distribution::NixOS: return "NixOS";
+    case Distribution::LinuxMint: return "Linux Mint";
+    case Distribution::PopOS: return "Pop!_OS";
+    case Distribution::ZorinOS: return "Zorin OS";
+    case Distribution::ElementaryOS: return "elementary OS";
+    case Distribution::MXLinux: return "MX Linux";
+    case Distribution::Manjaro: return "Manjaro";
+    case Distribution::EndeavourOS: return "EndeavourOS";
+    case Distribution::ArtixLinux: return "Artix Linux";
+    case Distribution::RockyLinux: return "Rocky Linux";
+    case Distribution::AlmaLinux: return "AlmaLinux";
+    case Distribution::CentOSStream: return "CentOS Stream";
+    case Distribution::OracleLinux: return "Oracle Linux";
+    case Distribution::Mageia: return "Mageia";
+    case Distribution::OpenMandriva: return "OpenMandriva";
+    case Distribution::Solus: return "Solus";
+    case Distribution::ClearLinux: return "Clear Linux";
+    case Distribution::PCLinuxOS: return "PCLinuxOS";
     case Distribution::Unknown: return "Unknown";
     }
     return "Unknown";
@@ -57,17 +74,21 @@ public:
             (fs::path(std::string(root)) / "etc/os-release").string(), 0, 8192);
         if (!data) return {};
         std::string id;
+        std::string name;
         std::istringstream lines(*data);
         std::string line;
         while (std::getline(lines, line)) {
-            if (line.rfind("ID=", 0) != 0) continue;
-            id = line.substr(3);
-            if (id.size() >= 2 &&
-                ((id.front() == '"' && id.back() == '"') ||
-                 (id.front() == '\'' && id.back() == '\'')))
-                id = id.substr(1, id.size() - 2);
-            break;
+            if (line.rfind("ID=", 0) == 0) id = line.substr(3);
+            else if (line.rfind("NAME=", 0) == 0) name = line.substr(5);
         }
+        const auto unquote = [](std::string& value) {
+            if (value.size() >= 2 &&
+                ((value.front() == '"' && value.back() == '"') ||
+                 (value.front() == '\'' && value.back() == '\'')))
+                value = value.substr(1, value.size() - 2);
+        };
+        unquote(id);
+        unquote(name);
         Distribution distro = Distribution::Unknown;
         std::string family;
         if (id == "debian") { distro = Distribution::Debian; family = "Debian family"; }
@@ -82,6 +103,25 @@ public:
         }
         else if (id == "gentoo") { distro = Distribution::Gentoo; family = "Gentoo family"; }
         else if (id == "nixos") { distro = Distribution::NixOS; family = "Nix family"; }
+        else if (id == "linuxmint") { distro = Distribution::LinuxMint; family = "Debian family"; }
+        else if (id == "pop") { distro = Distribution::PopOS; family = "Debian family"; }
+        else if (id == "zorin") { distro = Distribution::ZorinOS; family = "Debian family"; }
+        else if (id == "elementary") { distro = Distribution::ElementaryOS; family = "Debian family"; }
+        else if (id == "mx") { distro = Distribution::MXLinux; family = "Debian family"; }
+        else if (id == "manjaro") { distro = Distribution::Manjaro; family = "Arch family"; }
+        else if (id == "endeavouros") { distro = Distribution::EndeavourOS; family = "Arch family"; }
+        else if (id == "artix") { distro = Distribution::ArtixLinux; family = "Arch family"; }
+        else if (id == "rocky") { distro = Distribution::RockyLinux; family = "RHEL family"; }
+        else if (id == "almalinux") { distro = Distribution::AlmaLinux; family = "RHEL family"; }
+        else if (id == "centos" && name.find("Stream") != std::string::npos) {
+            distro = Distribution::CentOSStream; family = "RHEL family";
+        }
+        else if (id == "ol" || id == "oracle") { distro = Distribution::OracleLinux; family = "RHEL family"; }
+        else if (id == "mageia") { distro = Distribution::Mageia; family = "RPM family"; }
+        else if (id == "openmandriva") { distro = Distribution::OpenMandriva; family = "RPM family"; }
+        else if (id == "solus") { distro = Distribution::Solus; family = "Independent"; }
+        else if (id == "clear-linux-os") { distro = Distribution::ClearLinux; family = "Independent"; }
+        else if (id == "pclinuxos") { distro = Distribution::PCLinuxOS; family = "RPM family"; }
         if (distro == Distribution::Unknown) return {};
         return {distro, family, 100, {"Exact ID field in /etc/os-release"}};
     }
