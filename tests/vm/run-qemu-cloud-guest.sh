@@ -10,6 +10,8 @@ WORK_DIR="${RUNNER_TEMP:-$PWD}/gamma-vm-${DISTRO// /-}"
 mkdir -p "$WORK_DIR"
 BASE_IMAGE="$WORK_DIR/base-image"
 DISK_IMAGE="$WORK_DIR/guest.qcow2"
+INSTALL_TARGET_IMAGE="$WORK_DIR/installer-target.qcow2"
+FIRST_BOOT_LOG="$WORK_DIR/installed-first-boot.log"
 SEED_IMAGE="$WORK_DIR/seed.iso"
 SSH_KEY="$WORK_DIR/id_ed25519"
 PUBLIC_KEY_FILE="$WORK_DIR/id_ed25519.pub"
@@ -31,11 +33,12 @@ qemu-img info "$BASE_IMAGE"
 echo "::endgroup::"
 
 qemu-img create -f qcow2 -F qcow2 -b "$BASE_IMAGE" "$DISK_IMAGE" 12G
+qemu-img create -f qcow2 "$INSTALL_TARGET_IMAGE" 8G
 ssh-keygen -q -t ed25519 -N "" -f "$SSH_KEY"
 
 case "$DISTRO" in
   Debian|Ubuntu) SUDO_GROUP=sudo ;;
-  Fedora|Arch) SUDO_GROUP=wheel ;;
+  Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel ;;
   *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
 esac
 
@@ -67,6 +70,7 @@ QEMU_COMMON=(
   -m 3072 -smp 2
   -drive "file=$DISK_IMAGE,if=virtio,format=qcow2"
   -drive "file=$SEED_IMAGE,if=virtio,format=raw,readonly=on"
+  -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2"
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22"
   -device virtio-net-pci,netdev=net0
   -display none -serial "file:$SERIAL_LOG" -monitor none
@@ -117,20 +121,25 @@ echo "::endgroup::"
 
 echo "::group::Build and test inside $DISTRO guest"
 set +e
-"${SSH[@]}" "bash -s -- '$GITHUB_SHA' '$DISTRO' '$EXPECTED_DISTRO'" <<'REMOTE' 2>&1 | tee "$GUEST_LOG"
+RUN_INSTALL_E2E="$(printenv RUN_INSTALL_E2E || echo false)"
+"${SSH[@]}" "bash -s -- '$GITHUB_SHA' '$DISTRO' '$EXPECTED_DISTRO' '$RUN_INSTALL_E2E'" <<'REMOTE' 2>&1 | tee "$GUEST_LOG"
 set -euo pipefail
 COMMIT="$1"
 DISTRO="$2"
 EXPECTED_DISTRO="$3"
+RUN_INSTALL_E2E="$4"
 
 sudo cloud-init status --wait || true
 
 case "$DISTRO" in
   Debian|Ubuntu)
     sudo apt-get update
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git debootstrap parted e2fsprogs util-linux
     ;;
   Fedora)
+    sudo dnf install -y cmake gcc-c++ git
+    ;;
+  Rocky|AlmaLinux)
     sudo dnf install -y cmake gcc-c++ git
     ;;
   Arch)
@@ -152,6 +161,14 @@ ctest --test-dir build --output-on-failure
 EXPECTED_RUNTIME=InstalledSystem EXPECTED_DISTRO="$EXPECTED_DISTRO" \
   bash tests/vm/run-guest-test.sh
 
+if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
+  if [[ "$DISTRO" != "Debian" ]]; then
+    echo "Blank-disk install acceptance is only configured for Debian." >&2
+    exit 2
+  fi
+  GAMMA_INSTALLER_BIN="$PWD/build/gamma-installer" GAMMA_TARGET_DISK=/dev/vdc bash tests/vm/run-blank-disk-install.sh
+fi
+
 echo "GUEST_VM_TEST_PASSED=$DISTRO"
 REMOTE
 guest_status=${PIPESTATUS[0]}
@@ -162,6 +179,28 @@ if [[ "$guest_status" -ne 0 ]]; then
   echo "Guest test failed. Serial log:"
   tail -n 100 "$SERIAL_LOG" || true
   exit "$guest_status"
+fi
+
+if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
+  echo "::group::First boot from the installed Debian disk"
+  cleanup
+  rm -f "$QEMU_PID"
+  BOOT_PID="$WORK_DIR/installed-boot.pid"
+  qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c -display none -serial "file=$FIRST_BOOT_LOG" -monitor none -daemonize -pidfile "$BOOT_PID"
+  booted=false
+  for attempt in $(seq 1 90); do
+    if grep -Eiq "gamma-vm login:" "$FIRST_BOOT_LOG" 2>/dev/null; then booted=true; break; fi
+    if [[ -f "$BOOT_PID" ]] && ! kill -0 "$(cat "$BOOT_PID")" 2>/dev/null; then break; fi
+    sleep 2
+  done
+  if [[ "$booted" != "true" ]]; then
+    echo "Installed Debian did not reach its serial login prompt."
+    tail -n 160 "$FIRST_BOOT_LOG" || true
+    exit 1
+  fi
+  echo "INSTALLED_FIRST_BOOT_PASSED=Debian"
+  echo "::endgroup::"
+  kill "$(cat "$BOOT_PID")" 2>/dev/null || true
 fi
 
 echo "VM integration passed: $DISTRO ($EXPECTED_DISTRO), commit $GITHUB_SHA"
