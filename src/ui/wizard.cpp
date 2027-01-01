@@ -399,6 +399,19 @@ void bootstrap() {
 
     gamma::BootstrapRequest request;
     request.distribution = distributions[static_cast<std::size_t>(choice[0] - '1')];
+    const std::string requiredTool =
+        request.distribution == "debian" || request.distribution == "ubuntu" ? "debootstrap" :
+        request.distribution == "arch" ? "pacstrap" :
+        request.distribution == "fedora" || request.distribution == "rocky" ||
+            request.distribution == "almalinux" ? "dnf" :
+        request.distribution == "alpine" ? "apk" : "xbps-install";
+    if (!commandAvailable(requiredTool)) {
+        std::cout << "Cannot start " << request.distribution << " bootstrap: required host tool '"
+                  << requiredTool << "' is not available in this Live Session.\n"
+                  << "Use a matching native Live environment or install the host tool first.\n"
+                  << "No target changes were made.\n";
+        return;
+    }
     if (request.distribution != "arch" && request.distribution != "void") {
         request.release = ask("Release/branch (e.g. trixie, noble, 45, v3.25, 10): ");
         if (request.release.empty() &&
@@ -598,19 +611,18 @@ void finalizeSystem() {
 
 void diagnostics() {
     showRuntime();
-    std::cout << "\nRequired/optional host tools:\n";
-    const std::array<std::pair<const char*, const char*>, 4> tools{{
-        {"cfdisk", "/usr/bin/cfdisk"},
-        {"lsblk", "/usr/bin/lsblk"},
-        {"blkid", "/usr/sbin/blkid"},
-        {"mount", "/usr/bin/mount"}
+    std::cout << "\nHost tools and backend prerequisites:\n";
+    const std::array<const char*, 17> tools{{
+        "cfdisk", "lsblk", "blkid", "findmnt", "mount", "umount",
+        "mkfs.ext4", "mkfs.xfs", "mkfs.fat", "chroot", "systemctl",
+        "debootstrap", "pacstrap", "dnf", "apk", "xbps-install", "script"
     }};
-    for (const auto& [name, path] : tools) {
-        const bool found = access(path, X_OK) == 0;
-        std::cout << "  " << name << ": ";
-        if (found) std::cout << "available\n";
-        else std::cout << "not found at " << path << '\n';
+    for (const char* name : tools) {
+        std::cout << "  " << name << ": "
+                  << (commandAvailable(name) ? "available" : "not found") << '\n';
     }
+    std::cout << "\nA backend can run only when its native host package tool and required "
+                 "repository/key configuration are available in this Live Session.\n";
 }
 
 } // namespace
