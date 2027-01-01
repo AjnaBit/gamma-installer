@@ -46,7 +46,7 @@ sudo cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 sudo chroot "$ROOT" xbps-install -S
 sudo chroot "$ROOT" xbps-install -uy xbps
 sudo chroot "$ROOT" xbps-install -Suy \
-  base-system linux dracut grub openssh sudo dhcpcd bash shadow \
+  base-system linux kmod dracut grub openssh sudo dhcpcd bash shadow \
   util-linux parted e2fsprogs cmake gcc git expect
 sudo chroot "$ROOT" xbps-reconfigure -fa
 
