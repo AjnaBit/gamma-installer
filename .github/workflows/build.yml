@@ -120,6 +120,41 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  vm-void:
+    name: VM integration - Void Linux
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Install image and VM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils xz-utils curl parted e2fsprogs grub-common grub-pc-bin openssh-client
+      - name: Build official Void rootfs into a bootable QEMU guest
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: bash tests/vm/build-void-guest-image.sh
+      - name: Install Void into a blank virtual disk and verify first boot
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: bash tests/vm/run-qemu-void-guest.sh
+      - name: Upload Void VM logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-logs-Void
+          path: |
+            ${{ runner.temp }}/gamma-vm-Void/serial.log
+            ${{ runner.temp }}/gamma-vm-Void/guest-test.log
+            ${{ runner.temp }}/gamma-vm-Void/installed-first-boot.log
+          if-no-files-found: warn
+          retention-days: 14
+
   build-i386:
     name: Linux i386 build for Gamma Legacy
     runs-on: ubuntu-24.04
