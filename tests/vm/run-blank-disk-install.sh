@@ -132,7 +132,7 @@ VOIDGETTY
   sudo -n ln -sfn /etc/sv/agetty-ttyS0 "$TARGET/var/service/agetty-ttyS0"
 fi
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
-find "$TARGET/boot" -maxdepth 1 -type f \\( -name 'initrd*' -o -name 'initramfs*' \\) -print -quit | grep -q .
+find "$TARGET/boot" -maxdepth 1 -type f \( -name 'initrd*' -o -name 'initramfs*' \) -print -quit | grep -q .
 sudo -n umount "$TARGET"
 echo "${INSTALL_DISTRO^^}_BLANK_DISK_INSTALL_PASSED=true"
 echo "::endgroup::"
