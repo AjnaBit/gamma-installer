@@ -7,6 +7,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <unistd.h>
 
 namespace {
@@ -106,7 +107,12 @@ int handleFinalize(int argc, char* argv[]) {
         return 2;
     }
     std::cout << "\nWARNING: this writes the target system and installs its bootloader.\n";
-    const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
+    auto password = gamma::readConfirmedPassword(error);
+    if (!password) {
+        std::cerr << "Cannot read administrator password: " << error << '\n';
+        return 2;
+    }
+    const int status = gamma::executeFinalizePlan(*plan, confirmation, std::move(*password), error);
     if (status != 0) {
         std::cerr << "Finalization stopped: " << error << '\n';
         return status;

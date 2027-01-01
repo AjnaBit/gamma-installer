@@ -36,6 +36,7 @@ struct FinalizeCommand {
     std::string executable;
     std::vector<std::string> arguments;
     std::string purpose;
+    bool sensitiveStdin{false};
 };
 
 struct FinalizePlan {
@@ -55,7 +56,9 @@ struct FinalizePlan {
 [[nodiscard]] std::optional<FinalizePlan> createFinalizePlan(
     const FinalizeRequest& request, std::string& error);
 [[nodiscard]] std::string renderFinalizeCommand(const FinalizeCommand& command);
+[[nodiscard]] std::optional<std::string> readConfirmedPassword(std::string& error);
 [[nodiscard]] int executeFinalizePlan(
-    const FinalizePlan& plan, std::string_view confirmation, std::string& error);
+    const FinalizePlan& plan, std::string_view confirmation,
+    std::string password, std::string& error);
 
 } // namespace gamma

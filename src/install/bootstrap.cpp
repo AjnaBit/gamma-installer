@@ -219,12 +219,21 @@ std::optional<BootstrapPlan> makeNativePlan(
         plan.notes.emplace_back("Uses official BaseOS/AppStream repositories with RPM GPG signature checking enabled.");
         plan.notes.emplace_back("The live host must provide a compatible DNF executable; target repo files are written only after explicit execution confirmation.");
     } else if (distro == "alpine") {
+        if (!repository.ends_with("/main")) {
+            error = "Alpine repository URL must point to the release's /main branch so Gamma can enable its matching /community repository.";
+            return std::nullopt;
+        }
+        const std::string communityRepository =
+            repository.substr(0, repository.size() - std::string("/main").size()) + "/community";
+        plan.files.push_back({"etc/apk/repositories",
+                              repository + "\n" + communityRepository + "\n", 0644});
         plan.backend = "apk --root";
         BootstrapCommand command{"apk", {"--root", *target, "--initdb", "--repository",
             repository, "add", "alpine-base"}, "Initialize the Alpine root and install alpine-base."};
         command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
         plan.commands.push_back(std::move(command));
-        plan.notes.emplace_back("Use a matching Alpine vX.Y release branch in the repository URL.");
+        plan.notes.emplace_back("Writes matching main and community repositories for the selected Alpine release; APK signature verification remains enabled.");
+        plan.notes.emplace_back("The community repository is required for the target's shadow package and chpasswd utility.");
     } else if (distro == "void") {
         plan.backend = "xbps-install";
         BootstrapCommand command{"xbps-install", {"-S", "-R", repository, "-r", *target,

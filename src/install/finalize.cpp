@@ -13,6 +13,7 @@
 #include <string>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -93,6 +94,110 @@ std::string trim(std::string value) {
     if (first == std::string::npos) return {};
     const auto last = value.find_last_not_of(" \t\r\n");
     return value.substr(first, last - first + 1);
+}
+
+void eraseSecret(std::string& value) noexcept {
+    if (!value.empty()) {
+        volatile char* bytes = value.data();
+        for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\0';
+    }
+    value.clear();
+}
+
+struct SecretWiper {
+    std::string& value;
+    ~SecretWiper() { eraseSecret(value); }
+};
+
+std::optional<std::string> readHiddenLine(const char* prompt, std::string& error) {
+    if (!isatty(STDIN_FILENO)) {
+        error = "Password entry requires an interactive terminal.";
+        return std::nullopt;
+    }
+    termios original{};
+    if (tcgetattr(STDIN_FILENO, &original) != 0) {
+        error = "Cannot read terminal settings for hidden password entry.";
+        return std::nullopt;
+    }
+    termios hidden = original;
+    hidden.c_lflag &= static_cast<tcflag_t>(~ECHO);
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &hidden) != 0) {
+        error = "Cannot disable terminal echo for password entry.";
+        return std::nullopt;
+    }
+
+    std::cout << prompt << std::flush;
+    std::string value;
+    const bool readOk = static_cast<bool>(std::getline(std::cin, value));
+    const int restoreStatus = tcsetattr(STDIN_FILENO, TCSAFLUSH, &original);
+    std::cout << '\n' << std::flush;
+    if (restoreStatus != 0) {
+        eraseSecret(value);
+        error = "Cannot restore terminal settings after password entry.";
+        return std::nullopt;
+    }
+    if (!readOk) {
+        eraseSecret(value);
+        error = "Password input was interrupted or unavailable.";
+        return std::nullopt;
+    }
+    if (value.empty() || value.size() > 256 ||
+        value.find('\n') != std::string::npos ||
+        value.find('\r') != std::string::npos ||
+        value.find('\0') != std::string::npos) {
+        eraseSecret(value);
+        error = "Password must contain 1 to 256 characters and no line breaks.";
+        return std::nullopt;
+    }
+    return value;
+}
+
+int runWithInput(const std::vector<std::string>& args, std::string_view input) {
+    if (args.empty() || input.size() > 512) return 2;
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return 125;
+
+    // The payload is deliberately small and is written before the child is
+    // created, so no secret ever enters argv, the environment, or a temp file.
+    std::size_t offset = 0;
+    while (offset < input.size()) {
+        const ssize_t count = write(pipefd[1], input.data() + offset, input.size() - offset);
+        if (count > 0) offset += static_cast<std::size_t>(count);
+        else if (count < 0 && errno == EINTR) continue;
+        else {
+            close(pipefd[0]);
+            close(pipefd[1]);
+            return 125;
+        }
+    }
+    close(pipefd[1]);
+
+    const pid_t child = fork();
+    if (child < 0) {
+        close(pipefd[0]);
+        return 125;
+    }
+    if (child == 0) {
+        if (dup2(pipefd[0], STDIN_FILENO) < 0) _exit(126);
+        close(pipefd[0]);
+        std::vector<char*> argv;
+        argv.reserve(args.size() + 1);
+        for (const auto& item : args) argv.push_back(const_cast<char*>(item.c_str()));
+        argv.push_back(nullptr);
+        execvp(argv.front(), argv.data());
+        std::cerr << "Gamma Installer: cannot execute " << args.front()
+                  << " (errno " << errno << ")\n";
+        _exit(errno == ENOENT ? 127 : 126);
+    }
+    close(pipefd[0]);
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        return 125;
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 125;
 }
 
 int run(const std::vector<std::string>& args) {
@@ -227,11 +332,12 @@ void add(std::vector<FinalizeCommand>& commands, std::string exe,
 }
 
 void chrootAdd(std::vector<FinalizeCommand>& commands, const std::string& root,
-               std::vector<std::string> args, std::string purpose) {
+               std::vector<std::string> args, std::string purpose,
+               bool sensitiveStdin = false) {
     std::vector<std::string> full{"chroot", root};
     full.insert(full.end(), args.begin(), args.end());
     commands.push_back({full.front(), std::vector<std::string>(full.begin() + 1, full.end()),
-                        std::move(purpose)});
+                        std::move(purpose), sensitiveStdin});
 }
 
 std::string fstabMount(const FinalizeRequest& r) {
@@ -410,6 +516,24 @@ const char* toString(FirmwareMode mode) noexcept {
     return mode == FirmwareMode::Uefi ? "UEFI" : "BIOS";
 }
 
+std::optional<std::string> readConfirmedPassword(std::string& error) {
+    auto first = readHiddenLine("New password: ", error);
+    if (!first) return std::nullopt;
+    auto second = readHiddenLine("Retype new password: ", error);
+    if (!second) {
+        eraseSecret(*first);
+        return std::nullopt;
+    }
+    if (*first != *second) {
+        eraseSecret(*first);
+        eraseSecret(*second);
+        error = "The passwords do not match.";
+        return std::nullopt;
+    }
+    eraseSecret(*second);
+    return std::move(first);
+}
+
 std::optional<std::string> readBlockUuid(std::string_view device, std::string& error) {
     const std::string path(device);
     if (path.rfind("/dev/", 0) != 0 || path.find("..") != std::string::npos ||
@@ -568,7 +692,7 @@ std::optional<FinalizePlan> createFinalizePlan(
         std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
             "apt-get", "-o", "Dpkg::Options::=--force-confdef",
             "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
-            (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "network-manager", "xkb-data"};
+            (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager", "xkb-data"};
         install.push_back(uefi ? "grub-efi-amd64" : "grub-pc");
         chrootAdd(plan.commands, root, std::move(install), "Install Debian kernel, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"update-initramfs", "-u", "-k", "all"},
@@ -587,7 +711,7 @@ std::optional<FinalizePlan> createFinalizePlan(
         std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
             "apt-get", "-o", "Dpkg::Options::=--force-confdef",
             "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
-            "linux-generic", "initramfs-tools", "locales", "tzdata", "sudo", "network-manager"};
+            "linux-generic", "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager"};
         if (uefi) {
             install.push_back("grub-efi-amd64");
             install.push_back("shim-signed");
@@ -606,7 +730,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Ubuntu GRUB configuration.");
     } else if (request.distribution == "arch") {
         std::vector<std::string> install{"pacman", "-S", "--noconfirm", "--needed",
-            "linux", "linux-firmware", "mkinitcpio", "tzdata", "networkmanager", "sudo", "grub", "xkeyboard-config"};
+            "linux", "linux-firmware", "mkinitcpio", "tzdata", "networkmanager", "sudo", "shadow", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("efibootmgr");
         chrootAdd(plan.commands, root, std::move(install), "Install Arch kernel, firmware, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"mkinitcpio", "-P"}, "Generate Arch initramfs images.");
@@ -623,7 +747,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     } else if (request.distribution == "fedora") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
             "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "grub2-tools", "xkeyboard-config"};
+            "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
             install.push_back("shim-x64");
@@ -643,7 +767,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     } else if (request.distribution == "rocky" || request.distribution == "almalinux") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
             "--releasever=" + request.release, "install", "kernel-core", "dracut", "tzdata",
-            "NetworkManager", "sudo", "grub2-tools", "xkeyboard-config"};
+            "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
             install.push_back("shim-x64");
@@ -663,7 +787,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate target GRUB configuration.");
     } else if (request.distribution == "alpine") {
         std::vector<std::string> install{"--root", root, "add",
-            "linux-lts", "mkinitfs", "tzdata", "networkmanager", "sudo", "grub", "xkeyboard-config"};
+            "linux-lts", "mkinitfs", "tzdata", "networkmanager", "sudo", "shadow", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("grub-efi");
         else install.push_back("grub-bios");
         add(plan.commands, "apk", std::move(install), "Install Alpine kernel, mkinitfs, networking and bootloader packages.");
@@ -682,7 +806,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Alpine GRUB configuration.");
     } else if (request.distribution == "void") {
         std::vector<std::string> install{"-S", "-R", "https://repo-default.voidlinux.org/current",
-            "-r", root, "linux", "dracut", "tzdata", "NetworkManager", "sudo", "grub", "xkeyboard-config"};
+            "-r", root, "linux", "dracut", "tzdata", "NetworkManager", "sudo", "shadow", "grub", "xkeyboard-config"};
         if (uefi) install.push_back("grub-x86_64-efi");
         add(plan.commands, "xbps-install", std::move(install), "Install Void kernel, dracut, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"xbps-reconfigure", "-fa"},
@@ -707,8 +831,8 @@ std::optional<FinalizePlan> createFinalizePlan(
         chrootAdd(plan.commands, root, {"useradd", "-m", "-G", group, "-s", "/bin/bash", "-c", request.fullName, request.username},
                   "Create the administrator account.");
     }
-    chrootAdd(plan.commands, root, {"passwd", request.username},
-              "Set the new administrator password interactively.");
+    chrootAdd(plan.commands, root, {"chpasswd"},
+              "Set the administrator password from protected standard input.", true);
     if (request.distribution == "alpine")
         chrootAdd(plan.commands, root, {"rc-update", "add", "networkmanager", "default"},
                   "Enable Alpine NetworkManager at boot.");
@@ -741,7 +865,15 @@ std::string renderFinalizeCommand(const FinalizeCommand& command) {
 }
 
 int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
-                        std::string& error) {
+                        std::string password, std::string& error) {
+    SecretWiper passwordWiper{password};
+    if (password.empty() || password.size() > 256 ||
+        password.find('\n') != std::string::npos ||
+        password.find('\r') != std::string::npos ||
+        password.find('\0') != std::string::npos) {
+        error = "A valid administrator password is required (1 to 256 characters, no line breaks).";
+        return 2;
+    }
     if (geteuid() != 0) {
         error = "Finalization requires root privileges.";
         return 2;
@@ -940,11 +1072,17 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
     for (const auto& command : plan.commands) {
         std::cout << "\n[Gamma Installer] " << command.purpose << "\n"
                   << "[Gamma Installer] $ " << renderFinalizeCommand(command) << "\n";
-        const int status = run([&]() {
-            std::vector<std::string> args{command.executable};
-            args.insert(args.end(), command.arguments.begin(), command.arguments.end());
-            return args;
-        }());
+        std::vector<std::string> args{command.executable};
+        args.insert(args.end(), command.arguments.begin(), command.arguments.end());
+        int status = 0;
+        if (command.sensitiveStdin) {
+            std::string payload = plan.request.username + ":" + password + "\n";
+            status = runWithInput(args, payload);
+            eraseSecret(payload);
+            eraseSecret(password);
+        } else {
+            status = run(args);
+        }
         if (status != 0) {
             restoreXbpsArch();
             error = "Step failed (exit " + std::to_string(status) + "): " + command.purpose;

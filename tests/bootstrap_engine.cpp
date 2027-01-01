@@ -50,6 +50,13 @@ int main() {
                                        plan->files.front().content.find("$basearch") != std::string::npos,
                                        (distro + " keeps RPM signature checks enabled").c_str());
             }
+            if (distro == "alpine") {
+                failures += !check(plan->files.size() == 1 &&
+                                   plan->files.front().relativePath == "etc/apk/repositories" &&
+                                   plan->files.front().content.find("/v3.23/main") != std::string::npos &&
+                                   plan->files.front().content.find("/v3.23/community") != std::string::npos,
+                                   "Alpine writes matching main and community repositories");
+            }
         }
     }
     auto debian = requestFor(root / "debian", "debian", "trixie");

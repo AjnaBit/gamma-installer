@@ -66,6 +66,22 @@ int main() {
                                           rendered.find(request.fullName) != std::string::npos;
                                }),
                                (std::string(distro) + " creates named user account").c_str());
+            const auto passwordCommand = std::find_if(plan->commands.begin(), plan->commands.end(),
+                [](const gamma::FinalizeCommand& command) { return command.sensitiveStdin; });
+            failures += !check(passwordCommand != plan->commands.end() &&
+                               !passwordCommand->arguments.empty() &&
+                               passwordCommand->arguments.back() == "chpasswd",
+                               (std::string(distro) + " sets password using protected chpasswd stdin").c_str());
+            const std::string passwordPackage =
+                distro == std::string("debian") || distro == std::string("ubuntu") ? "passwd" :
+                distro == std::string("fedora") || distro == std::string("rocky") ||
+                distro == std::string("almalinux") ? "shadow-utils" : "shadow";
+            failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
+                               [&](const gamma::FinalizeCommand& command) {
+                                   return std::find(command.arguments.begin(), command.arguments.end(),
+                                                    passwordPackage) != command.arguments.end();
+                               }),
+                               (std::string(distro) + " installs its native password utilities").c_str());
             failures += !check(plan->confirmation.rfind("FINALIZE ", 0) == 0,
                                (std::string(distro) + " uses explicit confirmation").c_str());
         }
