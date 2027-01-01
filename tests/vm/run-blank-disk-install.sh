@@ -69,6 +69,7 @@ GRUB
 CONFIRM="FINALIZE $TARGET $TARGET_DISK"
 export WORK_DIR GAMMA_INSTALLER_BIN INSTALL_DISTRO INSTALL_RELEASE TARGET TARGET_DISK ROOT_UUID CONFIRM GRUB_CONFIG
 echo "::group::Configure user, kernel, initramfs and BIOS GRUB"
+set +e
 expect <<'EXPECT'
 set timeout 1200
 log_file -noappend "$env(WORK_DIR)/finalization.log"
@@ -108,6 +109,15 @@ if {!$finalization_ok} {
 }
 exit $child_status
 EXPECT
+expect_status=$?
+set -e
+if [[ "$expect_status" -ne 0 ]]; then
+  echo "Finalization failed; target account database diagnostics follow."
+  sudo -n ls -lZ "$TARGET/etc/passwd" "$TARGET/etc/shadow" "$TARGET/etc/group" 2>&1 || true
+  sudo -n stat -c '%A %a %U:%G %n' "$TARGET/etc/passwd" "$TARGET/etc/shadow" "$TARGET/etc/group" 2>&1 || true
+  if command -v ausearch >/dev/null 2>&1; then sudo -n ausearch -m AVC -ts recent 2>&1 || true; fi
+  exit "$expect_status"
+fi
 
 if grep -Fq "$(printf '\x47\x61\x6d\x6d\x61\x56\x6d\x54\x65\x73\x74\x2d\x31\x21')" "$WORK_DIR/finalization.log"; then
   echo "ERROR: The test password appeared in the finalization terminal log." >&2
