@@ -34,11 +34,12 @@ qemu-img info "$BASE_IMAGE"
 echo "::endgroup::"
 
 qemu-img create -f qcow2 -F qcow2 -b "$BASE_IMAGE" "$DISK_IMAGE" 12G
-qemu-img create -f qcow2 "$INSTALL_TARGET_IMAGE" 8G
+qemu-img create -f qcow2 "$INSTALL_TARGET_IMAGE" 16G
 ssh-keygen -q -t ed25519 -N "" -f "$SSH_KEY"
 
 case "$DISTRO" in
   Debian|Ubuntu) SUDO_GROUP=sudo ;;
+  Alpine) SUDO_GROUP=wheel ;;
   Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel ;;
   *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
 esac
@@ -138,14 +139,39 @@ case "$DISTRO" in
     sudo apt-get update
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git debootstrap parted e2fsprogs util-linux expect
     ;;
+  Arch)
+    sudo pacman -Syu --noconfirm --needed cmake gcc git make arch-install-scripts parted e2fsprogs util-linux expect
+    ;;
   Fedora)
-    sudo dnf install -y cmake gcc-c++ git
+    sudo dnf install -y cmake gcc-c++ git expect parted e2fsprogs util-linux
     ;;
   Rocky|AlmaLinux)
-    sudo dnf install -y cmake gcc-c++ git
+    if [[ "$DISTRO" == "Rocky" ]]; then
+      BASE=https://dl.rockylinux.org/pub/rocky/10
+      KEY=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+    else
+      BASE=https://repo.almalinux.org/almalinux/10
+      KEY=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10
+    fi
+    sudo tee /etc/yum.repos.d/gamma-ci-static.repo >/dev/null <<EOF
+[ci-baseos]
+name=Gamma CI BaseOS
+baseurl=$BASE/BaseOS/x86_64/os/
+enabled=1
+gpgcheck=1
+gpgkey=$KEY
+[ci-appstream]
+name=Gamma CI AppStream
+baseurl=$BASE/AppStream/x86_64/os/
+enabled=1
+gpgcheck=1
+gpgkey=$KEY
+EOF
+    sudo dnf clean all
+    sudo dnf --disablerepo='*' --enablerepo=ci-baseos --enablerepo=ci-appstream install -y cmake gcc-c++ git expect parted e2fsprogs util-linux
     ;;
-  Arch)
-    sudo pacman -Syu --noconfirm --needed cmake gcc git make
+  Alpine)
+    sudo apk add --no-cache bash cmake g++ git expect parted e2fsprogs util-linux
     ;;
   *)
     echo "Unsupported distro: $DISTRO" >&2
@@ -167,6 +193,12 @@ if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
   case "$DISTRO" in
     Debian) TARGET_DISTRO=debian; TARGET_RELEASE="${INSTALL_RELEASE:-trixie}" ;;
     Ubuntu) TARGET_DISTRO=ubuntu; TARGET_RELEASE="${INSTALL_RELEASE:-noble}" ;;
+    Arch) TARGET_DISTRO=arch; TARGET_RELEASE="" ;;
+    Fedora) TARGET_DISTRO=fedora; TARGET_RELEASE="${INSTALL_RELEASE:-45}" ;;
+    Rocky) TARGET_DISTRO=rocky; TARGET_RELEASE="${INSTALL_RELEASE:-10}" ;;
+    AlmaLinux) TARGET_DISTRO=almalinux; TARGET_RELEASE="${INSTALL_RELEASE:-10}" ;;
+    Alpine) TARGET_DISTRO=alpine; TARGET_RELEASE="${INSTALL_RELEASE:-v3.25}" ;;
+    Void) TARGET_DISTRO=void; TARGET_RELEASE="" ;;
     *) echo "Blank-disk install acceptance is not configured for $DISTRO." >&2; exit 2 ;;
   esac
   GAMMA_INSTALLER_BIN="$PWD/build/gamma-installer" GAMMA_TARGET_DISK=/dev/vdc \
@@ -191,10 +223,10 @@ if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
   cleanup
   rm -f "$QEMU_PID"
   BOOT_PID="$WORK_DIR/installed-boot.pid"
-  qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c -display none -serial "file=$FIRST_BOOT_LOG" -monitor none -daemonize -pidfile "$BOOT_PID"
+  qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c -display none -serial "file:$FIRST_BOOT_LOG" -monitor none -daemonize -pidfile "$BOOT_PID"
   booted=false
   for attempt in $(seq 1 90); do
-    if grep -Eiq "gamma-vm login:" "$FIRST_BOOT_LOG" 2>/dev/null; then booted=true; break; fi
+    if grep -Eiq "login:" "$FIRST_BOOT_LOG" 2>/dev/null; then booted=true; break; fi
     if [[ -f "$BOOT_PID" ]] && ! kill -0 "$(cat "$BOOT_PID")" 2>/dev/null; then break; fi
     sleep 2
   done
