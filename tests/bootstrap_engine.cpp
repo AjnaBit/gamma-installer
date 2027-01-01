@@ -1,4 +1,5 @@
 #include "gamma/install/bootstrap.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
