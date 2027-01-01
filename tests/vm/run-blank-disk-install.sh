@@ -45,9 +45,53 @@ GRUB_TERMINAL="serial"
 GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
 GRUB
 CONFIRM="FINALIZE $TARGET $TARGET_DISK"
-printf -v FINALIZE_COMMAND '%q ' "$GAMMA_INSTALLER_BIN" --execute-finalize --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET" --root-uuid "$ROOT_UUID" --root-fs ext4 --firmware bios --boot-disk "$TARGET_DISK" --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm --keyboard-layout us --timezone UTC --confirm "$CONFIRM"
+export WORK_DIR GAMMA_INSTALLER_BIN INSTALL_DISTRO INSTALL_RELEASE TARGET TARGET_DISK ROOT_UUID CONFIRM
 echo "::group::Configure user, kernel, initramfs and BIOS GRUB"
-printf '%s\n%s\n' 'GammaVmTest-1!' 'GammaVmTest-1!' | sudo -n script -q -e -c "$FINALIZE_COMMAND" "$WORK_DIR/finalization.typescript"
+expect <<'EXPECT'
+set timeout 900
+log_file -noappend "$env(WORK_DIR)/finalization.log"
+set test_password [binary format H* 47616d6d61566d546573742d3121]
+set finalization_ok 0
+spawn -noecho sudo -n "$env(GAMMA_INSTALLER_BIN)" --execute-finalize \
+  --distro "$env(INSTALL_DISTRO)" --release "$env(INSTALL_RELEASE)" \
+  --target "$env(TARGET)" --root-uuid "$env(ROOT_UUID)" --root-fs ext4 \
+  --firmware bios --boot-disk "$env(TARGET_DISK)" \
+  --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm \
+  --keyboard-layout us --timezone UTC --confirm "$env(CONFIRM)"
+expect {
+  -re {New password: } {
+    send -- "$test_password\r"
+    exp_continue
+  }
+  -re {Retype new password: } {
+    send -- "$test_password\r"
+    exp_continue
+  }
+  -re {Finalization completed\.} {
+    set finalization_ok 1
+    exp_continue
+  }
+  -re {Finalization stopped:} {
+    puts stderr "Gamma finalization reported an error."
+    exp_continue
+  }
+  timeout {
+    puts stderr "Gamma finalization timed out while waiting for a password or completion prompt."
+    exit 21
+  }
+  eof {}
+}
+set child_status [lindex [wait] 3]
+if {!$finalization_ok} {
+  puts stderr "Gamma finalization did not report success."
+  exit 20
+}
+exit $child_status
+EXPECT
+if grep -Fq "$(printf '\x47\x61\x6d\x6d\x61\x56\x6d\x54\x65\x73\x74\x2d\x31\x21')" "$WORK_DIR/finalization.log"; then
+  echo "ERROR: The test password appeared in the finalization terminal log." >&2
+  exit 23
+fi
 grep -q '^gamma-vm:' "$TARGET/etc/passwd"
 grep -q 'console=ttyS0' "$TARGET/etc/default/grub"
 test -s "$TARGET/boot/grub/grub.cfg"

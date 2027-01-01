@@ -136,7 +136,7 @@ sudo cloud-init status --wait || true
 case "$DISTRO" in
   Debian|Ubuntu)
     sudo apt-get update
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git debootstrap parted e2fsprogs util-linux
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ git debootstrap parted e2fsprogs util-linux expect
     ;;
   Fedora)
     sudo dnf install -y cmake gcc-c++ git
