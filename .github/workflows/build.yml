@@ -117,6 +117,7 @@ jobs:
             ${{ runner.temp }}/gamma-vm-*/serial.log
             ${{ runner.temp }}/gamma-vm-*/guest-test.log
             ${{ runner.temp }}/gamma-vm-*/installed-first-boot.log
+            ${{ runner.temp }}/gamma-vm-*/installed-first-boot-qemu.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -152,6 +153,7 @@ jobs:
             ${{ runner.temp }}/gamma-vm-Void/serial.log
             ${{ runner.temp }}/gamma-vm-Void/guest-test.log
             ${{ runner.temp }}/gamma-vm-Void/installed-first-boot.log
+            ${{ runner.temp }}/gamma-vm-Void/installed-first-boot-qemu.log
           if-no-files-found: warn
           retention-days: 14
 

@@ -42,11 +42,15 @@ done
 sudo rm -f "$ROOT/etc/resolv.conf"
 sudo cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
-# The dated rootfs ships an older XBPS client; upgrade the package manager first.
+# Void's ROOTFS method requires separate update transactions: update XBPS,
+# then update the complete snapshot before installing base-system.
+# This avoids mixing an old libkmod from the dated rootfs with newer dracut.
 sudo chroot "$ROOT" xbps-install -S
-sudo chroot "$ROOT" xbps-install -uy xbps
+sudo chroot "$ROOT" xbps-install -Suy xbps
+sudo chroot "$ROOT" xbps-install -uy
+sudo chroot "$ROOT" xbps-install -y base-system
 sudo chroot "$ROOT" xbps-install -Suy \
-  base-system linux kmod dracut grub openssh sudo dhcpcd bash shadow \
+  linux kmod dracut grub openssh sudo dhcpcd bash shadow \
   util-linux parted e2fsprogs cmake gcc git expect
 sudo chroot "$ROOT" xbps-reconfigure -fa
 

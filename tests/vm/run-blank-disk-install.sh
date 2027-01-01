@@ -73,7 +73,7 @@ set +e
 expect <<'EXPECT'
 set timeout 1200
 log_file -noappend "$env(WORK_DIR)/finalization.log"
-set test_password [binary format H* 47616d6d61566d546573742d3121]
+set test_password [binary format H* 5238216d51342376543240704e37]
 set finalization_ok 0
 set finalize_args [list --execute-finalize --target $env(TARGET) --root-uuid $env(ROOT_UUID) --root-fs ext4 --firmware bios --boot-disk $env(TARGET_DISK) --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm --keyboard-layout us --timezone UTC --confirm $env(CONFIRM)]
 if {$env(INSTALL_RELEASE) ne ""} { lappend finalize_args --release $env(INSTALL_RELEASE) }
@@ -119,7 +119,7 @@ if [[ "$expect_status" -ne 0 ]]; then
   exit "$expect_status"
 fi
 
-if grep -Fq "$(printf '\x47\x61\x6d\x6d\x61\x56\x6d\x54\x65\x73\x74\x2d\x31\x21')" "$WORK_DIR/finalization.log"; then
+if grep -Fq "$(printf '\x52\x38\x21\x6d\x51\x34\x23\x76\x54\x32\x40\x70\x4e\x37')" "$WORK_DIR/finalization.log"; then
   echo "ERROR: The test password appeared in the finalization terminal log." >&2
   exit 23
 fi
@@ -140,12 +140,24 @@ elif [[ "$INSTALL_DISTRO" == "void" ]]; then
   printf '#!/bin/sh\nexec %s -L 115200 ttyS0 vt100\n' "$AGETTY_PATH" | sudo -n tee "$TARGET/etc/sv/agetty-ttyS0/run" >/dev/null
   sudo -n chmod +x "$TARGET/etc/sv/agetty-ttyS0/run"
   sudo -n ln -sfn /etc/sv/agetty-ttyS0 "$TARGET/var/service/agetty-ttyS0"
+else
+  sudo -n systemctl --root="$TARGET" enable serial-getty@ttyS0.service
 fi
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
 find "$TARGET/boot" -maxdepth 1 -type f \( -name 'initrd*' -o -name 'initramfs*' \) -print -quit | grep -q .
 # The finalizer bind-mounts /dev, /proc, /sys and /run into the target.
 # Unmount recursively so nested mounts (for example /dev/pts) cannot leave
 # the disposable root filesystem busy.
-sudo -n umount -R "$TARGET"
+sudo -n sync
+if ! sudo -n umount -R "$TARGET"; then
+  echo "Recursive unmount found a busy mount; current target mounts:"
+  sudo -n findmnt -R "$TARGET" || true
+  sudo -n umount -R -l "$TARGET"
+fi
+if sudo -n findmnt --mountpoint "$TARGET" >/dev/null 2>&1; then
+  echo "Target root remained mounted after cleanup." >&2
+  sudo -n findmnt -R "$TARGET" || true
+  exit 24
+fi
 echo "${INSTALL_DISTRO^^}_BLANK_DISK_INSTALL_PASSED=true"
 echo "::endgroup::"

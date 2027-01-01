@@ -82,6 +82,24 @@ int main() {
                                                     passwordPackage) != command.arguments.end();
                                }),
                                (std::string(distro) + " installs its native password utilities").c_str());
+            if (distro == std::string("fedora") || distro == std::string("rocky") ||
+                distro == std::string("almalinux")) {
+                const auto hasPackage = [&](const std::string& package) {
+                    return std::any_of(plan->commands.begin(), plan->commands.end(),
+                        [&](const gamma::FinalizeCommand& command) {
+                            return std::find(command.arguments.begin(), command.arguments.end(),
+                                             package) != command.arguments.end();
+                        });
+                };
+                failures += !check(hasPackage("cracklib-dicts") && hasPackage("gawk") &&
+                                   hasPackage("btrfs-progs"),
+                                   (std::string(distro) + " installs password dictionary and GRUB runtime dependencies").c_str());
+                failures += !check(std::any_of(plan->notes.begin(), plan->notes.end(),
+                                   [](const std::string& note) {
+                                       return note.find("host SELinux mount is excluded") != std::string::npos;
+                                   }),
+                                   (std::string(distro) + " documents target-side SELinux isolation").c_str());
+            }
             if (distro == std::string("rocky") || distro == std::string("almalinux")) {
                 failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
                                    [](const gamma::FinalizeCommand& command) {
@@ -127,6 +145,18 @@ int main() {
                        rendered.find("Dpkg::Options::=--force-confold") != std::string::npos;
             }),
         "Ubuntu APT install is noninteractive and preserves local conffiles");
+
+    for (const auto* distro : {"debian", "ubuntu"}) {
+        auto packagePlan = gamma::createFinalizePlan(requestFor(base / distro, distro), error);
+        const auto hasPackage = [&](const std::string& package) {
+            return packagePlan && std::any_of(packagePlan->commands.begin(), packagePlan->commands.end(),
+                [&](const gamma::FinalizeCommand& command) {
+                    return std::find(command.arguments.begin(), command.arguments.end(), package) != command.arguments.end();
+                });
+        };
+        failures += !check(hasPackage("e2fsprogs") && hasPackage("file"),
+                           (std::string(distro) + " includes ext4 and post-install helper packages").c_str());
+    }
 
     auto debian = requestFor(base / "debian", "debian");
     debian.firmware = gamma::FirmwareMode::Bios;

@@ -8,6 +8,7 @@ SSH_KEY="$WORK_DIR/id_ed25519"
 SERIAL_LOG="$WORK_DIR/serial.log"
 GUEST_LOG="$WORK_DIR/guest-test.log"
 FIRST_BOOT_LOG="$WORK_DIR/installed-first-boot.log"
+FIRST_BOOT_QEMU_LOG="$WORK_DIR/installed-first-boot-qemu.log"
 QEMU_PID="$WORK_DIR/qemu.pid"
 BOOT_PID="$WORK_DIR/installed-boot.pid"
 SSH_PORT=2223
@@ -16,7 +17,17 @@ mkdir -p "$WORK_DIR"
 qemu-img create -f qcow2 "$TARGET_IMAGE" 16G
 
 cleanup() {
-  if [[ -f "$QEMU_PID" ]]; then sudo kill "$(cat "$QEMU_PID")" 2>/dev/null || true; fi
+  if [[ -f "$QEMU_PID" ]]; then
+    local pid
+    pid="$(cat "$QEMU_PID")"
+    sudo kill -TERM "$pid" 2>/dev/null || true
+    for attempt in $(seq 1 20); do
+      sudo kill -0 "$pid" 2>/dev/null || break
+      sleep 0.25
+    done
+    sudo kill -KILL "$pid" 2>/dev/null || true
+    rm -f "$QEMU_PID"
+  fi
 }
 trap cleanup EXIT
 
@@ -67,22 +78,35 @@ if [[ "$guest_status" -ne 0 ]]; then
   exit "$guest_status"
 fi
 
+ssh -i "$SSH_KEY" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no \
+  -o UserKnownHostsFile=/dev/null gamma@127.0.0.1 sudo poweroff >/dev/null 2>&1 || true
+for attempt in $(seq 1 30); do
+  if [[ -f "$QEMU_PID" ]] && ! sudo kill -0 "$(cat "$QEMU_PID")" 2>/dev/null; then break; fi
+  sleep 1
+done
 cleanup
-rm -f "$QEMU_PID"
+sleep 1
+: > "$FIRST_BOOT_LOG"
+: > "$FIRST_BOOT_QEMU_LOG"
+BOOT_PID="$WORK_DIR/installed-boot.pid"
 qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max \
   -drive "file=$TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c \
-  -display none -serial "file:$FIRST_BOOT_LOG" -monitor none \
-  -daemonize -pidfile "$BOOT_PID"
+  -display none -serial "file:$FIRST_BOOT_LOG" -monitor none -no-reboot \
+  >"$FIRST_BOOT_QEMU_LOG" 2>&1 &
+BOOT_PID=$!
 booted=false
 for attempt in $(seq 1 120); do
   if grep -Eiq "login:" "$FIRST_BOOT_LOG" 2>/dev/null; then booted=true; break; fi
-  if ! sudo kill -0 "$(cat "$BOOT_PID")" 2>/dev/null; then break; fi
+  if ! kill -0 "$BOOT_PID" 2>/dev/null; then wait "$BOOT_PID" || true; break; fi
   sleep 2
 done
 if [[ "$booted" != true ]]; then
   echo "Installed Void Linux did not reach its serial login prompt."
   tail -n 180 "$FIRST_BOOT_LOG" || true
+  echo "--- QEMU launch/runtime diagnostics ---"
+  cat "$FIRST_BOOT_QEMU_LOG" || true
   exit 1
 fi
 echo "INSTALLED_FIRST_BOOT_PASSED=Void"
-sudo kill "$(cat "$BOOT_PID")" 2>/dev/null || true
+kill -TERM "$BOOT_PID" 2>/dev/null || true
+wait "$BOOT_PID" 2>/dev/null || true

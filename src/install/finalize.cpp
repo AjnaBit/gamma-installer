@@ -415,6 +415,16 @@ struct BindMounts {
         }
         return true;
     }
+    bool detachSubmount(const std::string& path, std::string& error) {
+        // A recursive /sys bind can expose the live host's SELinux mount to
+        // shadow-utils running inside an incomplete target chroot. Detach only
+        // the cloned target-side mount; the live host's SELinux state is untouched.
+        if (umount2(path.c_str(), MNT_DETACH) == 0 || errno == EINVAL || errno == ENOENT)
+            return true;
+        error = "Cannot isolate the host SELinux filesystem from the target chroot: " +
+                std::string(std::strerror(errno));
+        return false;
+    }
 };
 
 struct ResolverBackup {
@@ -683,6 +693,11 @@ std::optional<FinalizePlan> createFinalizePlan(
         "UEFI Secure Boot policy is not configured by this initial finalizer.",
         "This operation writes fstab, hostname, locale, timezone, sudoers and user configuration in the target."
     });
+    if (request.distribution == "fedora" || request.distribution == "rocky" ||
+        request.distribution == "almalinux") {
+        plan.notes.emplace_back(
+            "The live host SELinux mount is excluded from the target chroot view while configuring target accounts; host SELinux enforcement is not changed.");
+    }
 
     const std::string root = *target;
     const bool uefi = request.firmware == FirmwareMode::Uefi;
@@ -692,7 +707,7 @@ std::optional<FinalizePlan> createFinalizePlan(
         std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
             "apt-get", "-o", "Dpkg::Options::=--force-confdef",
             "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
-            (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager", "xkb-data"};
+            (hostX86_32 ? "linux-image-686" : "linux-image-amd64"), "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager", "xkb-data", "e2fsprogs", "file"};
         install.push_back(uefi ? "grub-efi-amd64" : "grub-pc");
         chrootAdd(plan.commands, root, std::move(install), "Install Debian kernel, initramfs, networking and GRUB packages.");
         chrootAdd(plan.commands, root, {"update-initramfs", "-u", "-k", "all"},
@@ -711,7 +726,7 @@ std::optional<FinalizePlan> createFinalizePlan(
         std::vector<std::string> install{"env", "DEBIAN_FRONTEND=noninteractive",
             "apt-get", "-o", "Dpkg::Options::=--force-confdef",
             "-o", "Dpkg::Options::=--force-confold", "install", "-y", "systemd-sysv",
-            "linux-generic", "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager"};
+            "linux-generic", "initramfs-tools", "locales", "tzdata", "sudo", "passwd", "network-manager", "e2fsprogs", "file"};
         if (uefi) {
             install.push_back("grub-efi-amd64");
             install.push_back("shim-signed");
@@ -747,7 +762,8 @@ std::optional<FinalizePlan> createFinalizePlan(
     } else if (request.distribution == "fedora") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
             "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
+            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk", "btrfs-progs",
+            "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
             install.push_back("shim-x64");
@@ -769,7 +785,8 @@ std::optional<FinalizePlan> createFinalizePlan(
             "--releasever=" + request.release, "--setopt=reposdir=" + root + "/etc/yum.repos.d",
             "--disablerepo=*", "--enablerepo=gamma-baseos", "--enablerepo=gamma-appstream",
             "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
+            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk", "btrfs-progs",
+            "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
             install.push_back("shim-x64");
@@ -1035,6 +1052,12 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
     for (const auto& mountPoint : {"/dev", "/proc", "/sys", "/run"}) {
         const std::string targetMount = (fs::path(plan.canonicalTarget) / std::string(mountPoint).substr(1)).string();
         if (!binds.bind(mountPoint, targetMount, error)) return 2;
+    }
+    if (plan.request.distribution == "fedora" || plan.request.distribution == "rocky" ||
+        plan.request.distribution == "almalinux") {
+        const auto targetSelinuxFs =
+            (fs::path(plan.canonicalTarget) / "sys/fs/selinux").string();
+        if (!binds.detachSubmount(targetSelinuxFs, error)) return 2;
     }
     ResolverBackup resolver;
     if (!resolver.install(plan.canonicalTarget, error)) return 2;

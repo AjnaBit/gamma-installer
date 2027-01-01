@@ -13,6 +13,7 @@ BASE_IMAGE="$WORK_DIR/base-image"
 DISK_IMAGE="$WORK_DIR/guest.qcow2"
 INSTALL_TARGET_IMAGE="$WORK_DIR/installer-target.qcow2"
 FIRST_BOOT_LOG="$WORK_DIR/installed-first-boot.log"
+FIRST_BOOT_QEMU_LOG="$WORK_DIR/installed-first-boot-qemu.log"
 SEED_IMAGE="$WORK_DIR/seed.iso"
 SSH_KEY="$WORK_DIR/id_ed25519"
 PUBLIC_KEY_FILE="$WORK_DIR/id_ed25519.pub"
@@ -23,7 +24,15 @@ SSH_PORT=2222
 
 cleanup() {
   if [[ -f "$QEMU_PID" ]]; then
-    kill "$(cat "$QEMU_PID")" 2>/dev/null || true
+    local pid
+    pid="$(cat "$QEMU_PID")"
+    kill -TERM "$pid" 2>/dev/null || true
+    for attempt in $(seq 1 20); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.25
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+    rm -f "$QEMU_PID"
   fi
 }
 trap cleanup EXIT
@@ -42,7 +51,7 @@ case "$DISTRO" in
   Alpine)
     SUDO_GROUP=wheel
     CLOUD_EXTRA_PACKAGES="  - openssh"
-    CLOUD_RUNCMD="runcmd:\n  - [ rc-update, add, sshd, default ]\n  - [ rc-service, sshd, start ]"
+    CLOUD_RUNCMD=$'runcmd:\n  - [ rc-update, add, sshd, default ]\n  - [ rc-service, sshd, start ]'
     ;;
   Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel; CLOUD_EXTRA_PACKAGES=""; CLOUD_RUNCMD="" ;;
   *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
@@ -229,24 +238,38 @@ fi
 
 if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
   echo "::group::First boot from the installed $DISTRO disk"
+  "${SSH[@]}" sudo poweroff >/dev/null 2>&1 || true
+  for attempt in $(seq 1 30); do
+    if [[ -f "$QEMU_PID" ]] && ! kill -0 "$(cat "$QEMU_PID")" 2>/dev/null; then break; fi
+    sleep 1
+  done
   cleanup
-  rm -f "$QEMU_PID"
+  sleep 1
   BOOT_PID="$WORK_DIR/installed-boot.pid"
-  qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c -display none -serial "file:$FIRST_BOOT_LOG" -monitor none -daemonize -pidfile "$BOOT_PID"
+  : > "$FIRST_BOOT_LOG"
+  : > "$FIRST_BOOT_QEMU_LOG"
+  qemu-system-x86_64 -machine pc -m 2048 -smp 2 -accel tcg,thread=multi -cpu max \
+    -drive "file=$INSTALL_TARGET_IMAGE,if=virtio,format=qcow2" -boot order=c \
+    -display none -serial "file:$FIRST_BOOT_LOG" -monitor none -no-reboot \
+    >"$FIRST_BOOT_QEMU_LOG" 2>&1 &
+  BOOT_PID=$!
   booted=false
   for attempt in $(seq 1 90); do
     if grep -Eiq "login:" "$FIRST_BOOT_LOG" 2>/dev/null; then booted=true; break; fi
-    if [[ -f "$BOOT_PID" ]] && ! kill -0 "$(cat "$BOOT_PID")" 2>/dev/null; then break; fi
+    if ! kill -0 "$BOOT_PID" 2>/dev/null; then wait "$BOOT_PID" || true; break; fi
     sleep 2
   done
   if [[ "$booted" != "true" ]]; then
     echo "Installed $DISTRO did not reach its serial login prompt."
-    tail -n 160 "$FIRST_BOOT_LOG" || true
+    tail -n 200 "$FIRST_BOOT_LOG" || true
+    echo "--- QEMU launch/runtime diagnostics ---"
+    cat "$FIRST_BOOT_QEMU_LOG" || true
     exit 1
   fi
   echo "INSTALLED_FIRST_BOOT_PASSED=$DISTRO"
   echo "::endgroup::"
-  kill "$(cat "$BOOT_PID")" 2>/dev/null || true
+  kill -TERM "$BOOT_PID" 2>/dev/null || true
+  wait "$BOOT_PID" 2>/dev/null || true
 fi
 
 echo "VM integration passed: $DISTRO ($EXPECTED_DISTRO), commit $GITHUB_SHA"
