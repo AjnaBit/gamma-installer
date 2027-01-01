@@ -36,9 +36,13 @@ Kernel packages normally provide mkinitcpio presets and hooks; verify that the t
 
 GRUB must be configured from the installed target's environment. UEFI installation requires an EFI System Partition mounted at the selected ESP path, and the live installation medium should itself have been booted in UEFI mode when creating NVRAM entries. BIOS installation uses a different target (the whole disk) and different GRUB platform. Do not infer firmware mode only from the target partition table.
 
-## Current Gamma support boundary
+## Current Gamma implementation and verification status
 
-Gamma's Arch backend currently automates only `pacstrap` base deployment. The TUI's cfdisk action is an external partitioning step, not an integrated filesystem manager. fstab, system configuration, initramfs verification, GRUB installation and first-boot testing remain open work before Arch can be labelled a complete installer.
+Gamma Installer 1.0.0 bootstraps Arch with `pacstrap -K <target> base linux linux-firmware`. Its finalizer installs the selected target's `mkinitcpio`, `networkmanager`, `sudo`, `shadow`, GRUB and XKB packages; creates the requested account in `wheel`; sets its password with `chpasswd`; enables NetworkManager through the target's systemd root; generates initramfs using `mkinitcpio -P`; and installs BIOS or x86_64 UEFI GRUB.
+
+Gamma writes fstab from the verified mount UUIDs rather than relying on host `genfstab`. Password input is hidden and passed to the target password utility over stdin, not argv or logs.
+
+**Verification boundary:** unit tests verify the generated Arch plan. The cloud-guest CI job tests the installer binary in an Arch guest, but the current matrix does not run a blank-disk Arch install and first-boot acceptance. Arch is therefore implemented as a backend, not yet certified as a complete end-to-end installation.
 
 ## Official references
 
