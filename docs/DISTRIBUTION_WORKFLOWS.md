@@ -4,14 +4,16 @@ Gamma Installer keeps one shared user experience but delegates installation deta
 
 ## Implemented base-bootstrap backends
 
-| Distribution | Native base tool | Workflow reference | Current code boundary |
+| Distribution | Native base tool | Workflow reference | Finalizer profile |
 |---|---|---|---|
-| Debian | `debootstrap` | [Debian workflow](DEBIAN_WORKFLOW.md) | Base root only |
-| Ubuntu | `debootstrap` | [Ubuntu workflow](UBUNTU_WORKFLOW.md) | Base root only |
-| Arch Linux | `pacstrap` | [Arch workflow](ARCH_LINUX_WORKFLOW.md) | Base + kernel + firmware bootstrap |
-| Fedora | `dnf --installroot` | [Fedora workflow](FEDORA_WORKFLOW.md) | Core group only |
-| Alpine Linux | `apk --root` | [Alpine workflow](ALPINE_WORKFLOW.md) | `alpine-base` only |
-| Void Linux | `xbps-install -r` | [Void workflow](VOID_WORKFLOW.md) | `base-system` only |
+| Debian | `debootstrap` | [Debian workflow](DEBIAN_WORKFLOW.md) | APT, kernel/initramfs-tools, passwd/chpasswd, GRUB |
+| Ubuntu | `debootstrap` | [Ubuntu workflow](UBUNTU_WORKFLOW.md) | APT, linux-generic, passwd/chpasswd, GRUB/shim |
+| Arch Linux | `pacstrap` | [Arch workflow](ARCH_LINUX_WORKFLOW.md) | pacman, mkinitcpio, shadow/chpasswd, GRUB |
+| Fedora | `dnf --installroot` | [Fedora workflow](FEDORA_WORKFLOW.md) | DNF, dracut, shadow-utils/chpasswd, GRUB2 |
+| Rocky Linux 10 | `dnf --installroot` | [Rocky workflow](ROCKY_LINUX_WORKFLOW.md) | DNF, kernel-core/dracut, shadow-utils, GRUB2 |
+| AlmaLinux 10 | `dnf --installroot` | [AlmaLinux workflow](ALMALINUX_WORKFLOW.md) | DNF, kernel-core/dracut, shadow-utils, GRUB2 |
+| Alpine Linux | `apk --root` | [Alpine workflow](ALPINE_WORKFLOW.md) | APK, mkinitfs, shadow/chpasswd, OpenRC, GRUB |
+| Void Linux | `xbps-install -r` | [Void workflow](VOID_WORKFLOW.md) | XBPS, dracut, shadow/chpasswd, runit, GRUB |
 
 ## Detection-only distributions
 
@@ -31,7 +33,7 @@ All six current bootstrap targets need the same high-level stages, but the nativ
 8. Install/configure the bootloader for the detected firmware and architecture.
 9. Unmount, reboot a disposable VM from the target disk, and verify first boot.
 
-The current code implements native base bootstrap plans plus a TTY storage-preparation and distro-specific finalization path for all six rows. The finalizer is unit-tested at plan-generation level only; the complete install and first-boot behavior remain unverified in QEMU. Workflow documents are design references, not support claims.
+The code has native bootstrap and finalization plans for the eight rows above, including distro-specific kernel/initramfs, account/password, networking and GRUB steps. Unit tests cover plan generation. The current CI has Debian/Ubuntu blank-disk E2E jobs; Arch/Fedora/Rocky/AlmaLinux run cloud-guest integration but not blank-disk installation; Alpine and Void do not yet have VM first-boot jobs. Therefore the code paths exist, but the eight backends are not all end-to-end accepted. Treat support as provisional until each target boots from a blank disk after the installer media is detached.
 
 ## Design rules
 
