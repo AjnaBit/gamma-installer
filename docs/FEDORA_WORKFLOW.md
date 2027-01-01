@@ -43,9 +43,13 @@ Detect BIOS versus UEFI from the live firmware interface (for example, the prese
 
 The Fedora GRUB quick document contains legacy material; Gamma must validate all package names and paths against the selected Fedora release in disposable VMs before marking the adapter complete.
 
-## 6. Gamma implementation status
+## 6. Gamma implementation and verification status
 
-The current Fedora adapter runs the base `@core` transaction through DNF installroot. It does not yet configure a complete Fedora system, write fstab, guarantee a kernel/initramfs, configure GRUB or perform a first-boot VM test.
+Gamma Installer 1.0.0 bootstraps Fedora using DNF `--installroot` and the selected `@core` package group. The finalizer uses DNF again to install the Fedora kernel, dracut, tzdata, NetworkManager, sudo, `shadow-utils`, GRUB2 and XKB packages. It generates initramfs with dracut, installs BIOS or x86_64 UEFI GRUB, and writes the Fedora GRUB configuration at `/boot/grub2/grub.cfg`.
+
+The requested account is created in `wheel`; password setup uses `chpasswd` from `shadow-utils`. Gamma reads the password twice with terminal echo disabled and pipes the account/password pair to the target's stdin. The secret is not put in argv, environment variables or logs. The finalizer uses systemd's offline `systemctl --root` operation to enable NetworkManager.
+
+**Verification boundary:** Fedora has a cloud-guest build/integration matrix entry, but it does not yet run the blank-disk installer/first-boot scenario. DNF5 command/repository behavior, Fedora-specific bootloader files and an actual reboot from a fresh target still require end-to-end acceptance. Host DNF configuration must match the selected target release; host repositories must not be assumed safe for another Fedora release.
 
 ## Official references
 
