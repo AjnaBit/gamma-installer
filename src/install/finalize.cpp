@@ -746,9 +746,7 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Arch GRUB configuration.");
     } else if (request.distribution == "fedora") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
-            "--releasever=" + request.release, "--setopt=reposdir=" + root + "/etc/yum.repos.d",
-            "--disablerepo=*", "--enablerepo=gamma-baseos", "--enablerepo=gamma-appstream",
-            "install", "kernel", "dracut", "tzdata",
+            "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
             "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
@@ -768,7 +766,9 @@ std::optional<FinalizePlan> createFinalizePlan(
                   "Generate Fedora GRUB configuration.");
     } else if (request.distribution == "rocky" || request.distribution == "almalinux") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
-            "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
+            "--releasever=" + request.release, "--setopt=reposdir=" + root + "/etc/yum.repos.d",
+            "--disablerepo=*", "--enablerepo=gamma-baseos", "--enablerepo=gamma-appstream",
+            "install", "kernel", "dracut", "tzdata",
             "NetworkManager", "sudo", "shadow-utils", "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
