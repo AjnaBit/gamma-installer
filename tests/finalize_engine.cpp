@@ -85,6 +85,14 @@ int main() {
             if (distro == std::string("rocky") || distro == std::string("almalinux")) {
                 failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
                                    [](const gamma::FinalizeCommand& command) {
+                                       const auto& args = command.arguments;
+                                       return std::find(args.begin(), args.end(), "--disablerepo=*") != args.end() &&
+                                              std::find(args.begin(), args.end(), "--enablerepo=gamma-baseos") != args.end() &&
+                                              std::find(args.begin(), args.end(), "--enablerepo=gamma-appstream") != args.end();
+                                   }),
+                                   (std::string(distro) + " finalization uses only the explicit installer repositories").c_str());
+                failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
+                                   [](const gamma::FinalizeCommand& command) {
                                        return std::find(command.arguments.begin(), command.arguments.end(),
                                                         "kernel") != command.arguments.end();
                                    }),
