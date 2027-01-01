@@ -50,9 +50,17 @@ The official chroot guide documents GRUB for both firmware classes:
 
 After installing the bootloader, run `xbps-reconfigure -fa`, exit the chroot, unmount cleanly and test boot from the target disk.
 
-## 6. Current Gamma backend gaps
+## 6. Current Gamma implementation and verification status
 
-The current Gamma Void backend runs `xbps-install -S -R <repo> -r <target> base-system` but does not yet copy the installation-media RSA keys or set `XBPS_ARCH`. It assumes the live host architecture and a compatible host XBPS installation. Those assumptions must be made explicit and corrected before claiming reliable cross-environment or cross-architecture Void support. It also does not generate fstab, enter/configure the target, verify dracut output or install GRUB.
+Gamma Installer 1.0.0 implements the native XBPS bootstrap path and part of the documented trust setup:
+
+- It copies the live environment's trusted keys from `/var/db/xbps/keys` into the target's `/var/db/xbps/keys`.
+- It sets `XBPS_ARCH` to the native host architecture for the XBPS transaction. Current accepted host architecture names are `x86_64`, `i686` and `aarch64`.
+- It bootstraps `base-system` with `xbps-install -S -R <repo> -r <target>`.
+
+The finalizer installs the Void kernel, dracut, NetworkManager, sudo, `shadow`, GRUB and XKB packages; adds the user to `wheel`; sets the password through `chpasswd`; runs `xbps-reconfigure -fa`; installs BIOS or x86_64 UEFI GRUB; and enables NetworkManager through a runit service symlink. Gamma writes fstab from its verified mount map rather than requiring host `xgenfstab`.
+
+**Remaining constraints:** the current interface does not expose the full Void architecture/libc matrix (notably musl repository selection), and assumes a compatible host XBPS executable and trusted key source. Void is not yet included in the disposable-VM first-boot matrix. A plan or successful XBPS transaction is not evidence that dracut, runit, GRUB and the installed disk all boot together.
 
 ## Official references
 
