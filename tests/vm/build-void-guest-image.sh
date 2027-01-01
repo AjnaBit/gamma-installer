@@ -39,6 +39,7 @@ for path in dev proc sys run; do
   sudo mount --make-rslave "$ROOT/$path"
   MOUNTED+=("$ROOT/$path")
 done
+sudo rm -f "$ROOT/etc/resolv.conf"
 sudo cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
 sudo chroot "$ROOT" xbps-install -Suy
@@ -70,6 +71,7 @@ printf 'gamma:%s\n' "$VM_PASSWORD" | sudo chroot "$ROOT" chpasswd
 unset VM_PASSWORD
 GAMMA_UID="$(sudo chroot "$ROOT" id -u gamma)"
 GAMMA_GID="$(sudo chroot "$ROOT" id -g gamma)"
+sudo install -d "$ROOT/etc/sudoers.d"
 sudo tee "$ROOT/etc/sudoers.d/10-gamma-vm" >/dev/null <<'SUDO'
 %wheel ALL=(ALL:ALL) NOPASSWD:ALL
 SUDO
