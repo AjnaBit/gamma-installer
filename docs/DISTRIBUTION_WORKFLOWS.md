@@ -10,7 +10,7 @@ Gamma Installer keeps one shared user experience but delegates installation deta
 | Ubuntu | `debootstrap` | [Ubuntu workflow](UBUNTU_WORKFLOW.md) | APT, linux-generic, passwd/chpasswd, GRUB/shim |
 | Arch Linux | `pacstrap` | [Arch workflow](ARCH_LINUX_WORKFLOW.md) | pacman, mkinitcpio, shadow/chpasswd, GRUB |
 | Fedora | `dnf --installroot` | [Fedora workflow](FEDORA_WORKFLOW.md) | DNF, dracut, shadow-utils/chpasswd, GRUB2 |
-| Rocky Linux 10 | `dnf --installroot` | [Rocky workflow](ROCKY_LINUX_WORKFLOW.md) | DNF, kernel-core/dracut, shadow-utils, GRUB2 |
+| Rocky Linux 10 | `dnf --installroot` | [Rocky workflow](ROCKY_LINUX_WORKFLOW.md) | DNF, kernel meta-package/dracut, shadow-utils, GRUB2 |
 | AlmaLinux 10 | `dnf --installroot` | [AlmaLinux workflow](ALMALINUX_WORKFLOW.md) | DNF, kernel-core/dracut, shadow-utils, GRUB2 |
 | Alpine Linux | `apk --root` | [Alpine workflow](ALPINE_WORKFLOW.md) | APK, mkinitfs, shadow/chpasswd, OpenRC, GRUB |
 | Void Linux | `xbps-install -r` | [Void workflow](VOID_WORKFLOW.md) | XBPS, dracut, shadow/chpasswd, runit, GRUB |
@@ -21,7 +21,7 @@ openSUSE, Gentoo and NixOS can currently be identified from their installed-syst
 
 ## Shared installation stages
 
-All six current bootstrap targets need the same high-level stages, but the native implementation differs:
+All eight current bootstrap targets need the same high-level stages, but the native implementation differs:
 
 1. Detect firmware mode, architecture, target disks and installation source.
 2. Partition with the shared Storage Manager (manual mode uses `cfdisk`); format and mount only after separate confirmation.

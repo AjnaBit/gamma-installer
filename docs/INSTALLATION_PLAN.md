@@ -11,12 +11,11 @@ openSUSE, Gentoo, NixOS, Linux Mint, Pop!_OS, Zorin OS, elementary OS, MX Linux,
 ## Release-line milestones
 
 ### 1.0-A — VM coverage and backend verification
-- Keep Debian, Ubuntu, Arch and Fedora QEMU guest checks, and add Rocky Linux 10 and AlmaLinux 10.
+- Keep the six existing cloud-guest integration checks (Arch, Fedora, Rocky Linux 10, AlmaLinux 10, Debian and Ubuntu); expand blank-disk installation and first-boot acceptance from Debian/Ubuntu to each existing backend as its host tools and boot path are validated.
 - Run Debian and Ubuntu blank-disk BIOS installs to secondary qcow2 disks, finalize user/kernel/initramfs/GRUB, reboot without the cloud image, and assert the serial login prompt.
 - Run the official Gamma Legacy 2.7.2 i386 ISO under QEMU and preserve the screenshot/serial evidence. This is a live-ISO boot smoke, not a Gamma install test.
 - Build the Gamma Installer executable as i386 in a separate CI job.
-- Add Gentoo using its official cloud-init image variant; its image requires an EFI-capable QEMU setup.
-- Add Void and NixOS only after selecting reproducible, upstream-traceable VM images and a reliable guest provisioning method. Do not substitute unverified third-party images.
+- Do not add new distribution adapters in this 1.0 cycle. Keep the scope fixed at the eight existing backends and use the available CI capacity to verify them.
 - Separate detected, bootstrap-planned, bootstrap-executed and boot-tested status in reports.
 - For each native backend, execute a real bootstrap into a disposable secondary virtual disk, then inspect the resulting root filesystem. Never run destructive tests against the CI runner disk.
 
@@ -88,19 +87,19 @@ This is a usable **base-bootstrap workflow**, not yet the complete installation 
 The native workflow requirements are now documented for every existing bootstrap backend:
 - Debian: `debootstrap`, target fstab, kernel/initramfs-tools and firmware-specific GRUB.
 - Ubuntu: Ubuntu release/mirror and package profile on top of debootstrap, Ubuntu kernel/initramfs and signed EFI boot path where required.
-- Arch: `pacstrap`, `genfstab`, `arch-chroot`, mkinitcpio and GRUB.
+- Arch: `pacstrap`, target `pacman`, mkinitcpio and GRUB; Gamma writes fstab from the verified mount map and executes target commands through chroot.
 - Fedora: DNF installroot/releasever/repository configuration, kernel/dracut and Fedora GRUB/shim layout.
-- Rocky Linux / AlmaLinux: DNF installroot with explicit upstream BaseOS/AppStream repository files, RPM GPG checks, kernel-core/dracut and GRUB2.
+- Rocky Linux / AlmaLinux: DNF installroot with explicit upstream BaseOS/AppStream repository files, RPM GPG checks, the `kernel` meta-package (kernel image and required module packages), dracut and GRUB2.
 - Alpine: `apk --root` versus the native `setup-alpine`/`setup-disk` System Disk path and `mkinitfs`.
-- Void: XBPS architecture/repository/key requirements, `xgenfstab`, `xchroot`, dracut and GRUB.
+- Void: XBPS repository and signing-key requirements, native `XBPS_ARCH` selection, dracut, runit and GRUB; Gamma writes fstab from the verified mount map and uses chroot.
 
-See [docs/DISTRIBUTION_WORKFLOWS.md](DISTRIBUTION_WORKFLOWS.md) for the matrix and each distro-specific document. These docs record required work; the current binary still performs only the base bootstrap for these adapters. In particular, Void's documented XBPS key provisioning and architecture selection are explicit implementation gaps, and Alpine's native `setup-disk` route requires an Alpine userspace rather than an arbitrary live host.
+See [docs/DISTRIBUTION_WORKFLOWS.md](DISTRIBUTION_WORKFLOWS.md) for the matrix and each distro-specific document. The current binary contains both base-bootstrap and finalization paths for all eight backends. Void key provisioning and native architecture selection are implemented for supported host architectures, but the full musl/cross-architecture matrix is not exposed. Alpine uses Gamma's custom `apk --root` flow; it does not invoke the full `setup-alpine`/`setup-disk` installer.
 
 
 ## Current v1.0.0 implementation additions
 
 The TUI storage path now supports a manually partitioned disk, ext4/XFS root and optional FAT32 ESP, separate format confirmations, and target mounting. The bootstrap target validation accepts only the expected empty `/boot` or `/boot/efi` layout in addition to `lost+found`.
 
-The finalization engine has plan-generation tests for Debian, Ubuntu, Arch, Fedora, Alpine and Void. Execution requires matching mounted UUIDs, root privileges and an interactive terminal for password entry. It is not yet a certification of real boot success. The next release gate is to add full blank-disk QEMU installation jobs and repair any distro-specific failures found there.
+The finalization engine has plan-generation tests for all eight profiles: Debian, Ubuntu, Arch, Fedora, Rocky Linux 10, AlmaLinux 10, Alpine and Void. Execution checks root privileges, TTY, mounted root/ESP UUIDs, filesystem type and BIOS disk identity. It creates the requested user, then asks for the password twice with terminal echo disabled immediately before the `chpasswd` step; the credential is passed through stdin rather than argv or logs. These are implemented code paths, not proof that all eight targets boot. Current VM CI has Debian/Ubuntu blank-disk installation checks and cloud-guest integration checks for Arch/Fedora/Rocky/Alma; Alpine and Void still lack dedicated guest boot workflows. The next release gate is end-to-end installation and first-boot acceptance for all eight.
 
 Still not implemented: local ISO deployment, standalone initramfs runtime packaging, Secure Boot management, cross-architecture workflows, swap/LVM/LUKS/RAID/Btrfs subvolume layouts.
