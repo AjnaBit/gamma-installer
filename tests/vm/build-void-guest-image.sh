@@ -89,7 +89,10 @@ sudo sed -i \
   -e 's/^#\?PermitRootLogin.*/PermitRootLogin no/' \
   "$ROOT/etc/ssh/sshd_config"
 
-sudo mkdir -p "$ROOT/var/service"
+# Void rootfs exposes /var/service as a symlink into /run/runit/service.
+# Ensure its real target exists instead of trying mkdir on the symlink itself.
+sudo install -d "$ROOT/run/runit/service"
+sudo test -d "$ROOT/var/service"
 for service in sshd dhcpcd; do
   if [[ -d "$ROOT/etc/sv/$service" ]]; then
     sudo ln -sfn "/etc/sv/$service" "$ROOT/var/service/$service"
