@@ -38,9 +38,13 @@ qemu-img create -f qcow2 "$INSTALL_TARGET_IMAGE" 16G
 ssh-keygen -q -t ed25519 -N "" -f "$SSH_KEY"
 
 case "$DISTRO" in
-  Debian|Ubuntu) SUDO_GROUP=sudo ;;
-  Alpine) SUDO_GROUP=wheel ;;
-  Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel ;;
+  Debian|Ubuntu) SUDO_GROUP=sudo; CLOUD_EXTRA_PACKAGES=""; CLOUD_RUNCMD="" ;;
+  Alpine)
+    SUDO_GROUP=wheel
+    CLOUD_EXTRA_PACKAGES="  - openssh"
+    CLOUD_RUNCMD="runcmd:\n  - [ rc-update, add, sshd, default ]\n  - [ rc-service, sshd, start ]"
+    ;;
+  Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel; CLOUD_EXTRA_PACKAGES=""; CLOUD_RUNCMD="" ;;
   *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
 esac
 
@@ -61,6 +65,8 @@ disable_root: true
 packages:
   - bash
   - sudo
+$CLOUD_EXTRA_PACKAGES
+$CLOUD_RUNCMD
 EOF
 
 cat > "$WORK_DIR/meta-data" <<EOF
