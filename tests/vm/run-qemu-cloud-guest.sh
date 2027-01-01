@@ -58,6 +58,9 @@ users:
       - $PUBKEY
 ssh_pwauth: false
 disable_root: true
+packages:
+  - bash
+  - sudo
 EOF
 
 cat > "$WORK_DIR/meta-data" <<EOF
