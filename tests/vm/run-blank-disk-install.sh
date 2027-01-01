@@ -133,6 +133,9 @@ elif [[ "$INSTALL_DISTRO" == "void" ]]; then
 fi
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
 find "$TARGET/boot" -maxdepth 1 -type f \( -name 'initrd*' -o -name 'initramfs*' \) -print -quit | grep -q .
-sudo -n umount "$TARGET"
+# The finalizer bind-mounts /dev, /proc, /sys and /run into the target.
+# Unmount recursively so nested mounts (for example /dev/pts) cannot leave
+# the disposable root filesystem busy.
+sudo -n umount -R "$TARGET"
 echo "${INSTALL_DISTRO^^}_BLANK_DISK_INSTALL_PASSED=true"
 echo "::endgroup::"
