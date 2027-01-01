@@ -41,7 +41,20 @@ int main() {
             failures += !check(!plan->commands.empty(), (distro + " has a native command").c_str());
             failures += !check(plan->targetRoot == fs::canonical(target).string(),
                                (distro + " target canonicalized").c_str());
+            if (distro == "fedora") {
+                const auto& args = plan->commands.front().arguments;
+                failures += !check(std::find(args.begin(), args.end(), "--use-host-config") != args.end() &&
+                                   std::find(args.begin(), args.end(), "@core") == args.end() &&
+                                   std::find(args.begin(), args.end(), "systemd") != args.end() &&
+                                   std::find(args.begin(), args.end(), "shadow-utils") != args.end(),
+                                   "Fedora uses host repositories and an explicit minimal base package set");
+            }
             if (distro == "rocky" || distro == "almalinux") {
+                const auto& args = plan->commands.front().arguments;
+                failures += !check(std::find(args.begin(), args.end(), "--disablerepo=*") != args.end() &&
+                                   std::find(args.begin(), args.end(), "--enablerepo=gamma-baseos") != args.end() &&
+                                   std::find(args.begin(), args.end(), "--enablerepo=gamma-appstream") != args.end(),
+                                   (distro + " selects only the installer BaseOS and AppStream repositories").c_str());
                 failures += !check(plan->files.size() == 1 &&
                                    plan->files.front().relativePath == "etc/yum.repos.d/gamma-installer.repo",
                                    (distro + " writes official repository configuration").c_str());
