@@ -42,7 +42,8 @@ done
 sudo rm -f "$ROOT/etc/resolv.conf"
 sudo cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
-sudo chroot "$ROOT" xbps-install -Suy
+# The dated rootfs ships an older XBPS client; upgrade the package manager first.
+sudo chroot "$ROOT" xbps-install -u xbps
 sudo chroot "$ROOT" xbps-install -Suy \
   base-system linux dracut grub openssh sudo dhcpcd bash shadow \
   util-linux parted e2fsprogs cmake gcc git expect
