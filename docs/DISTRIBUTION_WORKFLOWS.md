@@ -11,7 +11,7 @@ Gamma Installer keeps one shared user experience but delegates installation deta
 | Arch Linux | `pacstrap` | [Arch workflow](ARCH_LINUX_WORKFLOW.md) | pacman, mkinitcpio, shadow/chpasswd, GRUB |
 | Fedora | `dnf --installroot` | [Fedora workflow](FEDORA_WORKFLOW.md) | DNF, dracut, shadow-utils/chpasswd, GRUB2 |
 | Rocky Linux 10 | `dnf --installroot` | [Rocky workflow](ROCKY_LINUX_WORKFLOW.md) | DNF, kernel meta-package/dracut, shadow-utils, GRUB2 |
-| AlmaLinux 10 | `dnf --installroot` | [AlmaLinux workflow](ALMALINUX_WORKFLOW.md) | DNF, kernel-core/dracut, shadow-utils, GRUB2 |
+| AlmaLinux 10 | `dnf --installroot` | [AlmaLinux workflow](ALMALINUX_WORKFLOW.md) | DNF, kernel meta-package/dracut, shadow-utils, GRUB2 |
 | Alpine Linux | `apk --root` | [Alpine workflow](ALPINE_WORKFLOW.md) | APK, mkinitfs, shadow/chpasswd, OpenRC, GRUB |
 | Void Linux | `xbps-install -r` | [Void workflow](VOID_WORKFLOW.md) | XBPS, dracut, shadow/chpasswd, runit, GRUB |
 
@@ -33,7 +33,7 @@ All eight current bootstrap targets need the same high-level stages, but the nat
 8. Install/configure the bootloader for the detected firmware and architecture.
 9. Unmount, reboot a disposable VM from the target disk, and verify first boot.
 
-The code has native bootstrap and finalization plans for the eight rows above, including distro-specific kernel/initramfs, account/password, networking and GRUB steps. Unit tests cover plan generation. The current CI has Debian/Ubuntu blank-disk E2E jobs; Arch/Fedora/Rocky/AlmaLinux run cloud-guest integration but not blank-disk installation; Alpine and Void do not yet have VM first-boot jobs. Therefore the code paths exist, but the eight backends are not all end-to-end accepted. Treat support as provisional until each target boots from a blank disk after the installer media is detached.
+The code has native bootstrap and finalization plans for the eight rows above, including distro-specific kernel/initramfs, account/password, networking and GRUB steps. CI is configured to install each backend to a disposable blank VM disk and verify first boot: seven distro jobs use upstream cloud guest images, while Void uses a bootable guest assembled from the official Void rootfs. These jobs are acceptance tests, not a declaration that every backend has already passed. Treat a backend as accepted only after its corresponding current Actions job succeeds and the installed disk reaches its first-boot login prompt.
 
 ## Design rules
 
