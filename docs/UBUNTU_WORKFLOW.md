@@ -42,9 +42,17 @@ Choose the GRUB package/platform based on firmware mode and architecture.
 
 Generate GRUB configuration inside the target. Verify bootloader files, EFI entries/fallback files where applicable, and kernel/initramfs references.
 
-## 6. Gamma implementation status
+## 6. Gamma implementation and verification status
 
-The current Ubuntu adapter shares the Debian `debootstrap` engine and creates only a base root filesystem. It does not yet generate fstab, configure Ubuntu-specific package/network profiles, create initramfs or install GRUB. Ubuntu requires its own integration tests; Debian success alone is not proof of Ubuntu bootability.
+Gamma Installer 1.0.0 implements an Ubuntu-specific profile on the shared Debian-family engine:
+
+1. The bootstrap adapter invokes `debootstrap --variant=minbase` with the selected Ubuntu codename and configured Ubuntu archive/Ports mirror.
+2. The finalizer writes UUID-based `/etc/fstab`, hostname/hosts, locale, timezone, keyboard and sudoers configuration; installs `linux-generic`, `initramfs-tools`, NetworkManager, `sudo`, `passwd` and BIOS/UEFI GRUB packages; regenerates initramfs and GRUB configuration; and checks the expected boot files.
+3. It creates the requested account in the `sudo` group. Password setup uses `chpasswd` from Ubuntu's `passwd` package. Gamma reads the password twice with terminal echo disabled and passes it over stdin to the chroot; the secret is not part of argv, environment variables, plan output or a temporary file.
+
+APT and dpkg are configured for noninteractive operation with explicit conffile handling, preventing package configuration dialogs from blocking automated installs.
+
+**Verification boundary:** Ubuntu has a separate disposable blank-disk CI path. It must complete full finalization and boot the target disk without installer media before it can be considered accepted. Debian passing does not prove Ubuntu's archive, kernel, shim/GRUB and first-boot path.
 
 ## Official references
 
