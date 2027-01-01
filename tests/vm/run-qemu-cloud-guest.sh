@@ -5,6 +5,7 @@ set -euo pipefail
 : "${EXPECTED_DISTRO:?EXPECTED_DISTRO is required}"
 : "${IMAGE_URL:?IMAGE_URL is required}"
 : "${GITHUB_SHA:?GITHUB_SHA is required}"
+INSTALL_RELEASE="${INSTALL_RELEASE:-}"
 
 WORK_DIR="${RUNNER_TEMP:-$PWD}/gamma-vm-${DISTRO// /-}"
 mkdir -p "$WORK_DIR"
@@ -128,6 +129,7 @@ COMMIT="$1"
 DISTRO="$2"
 EXPECTED_DISTRO="$3"
 RUN_INSTALL_E2E="$4"
+INSTALL_RELEASE="$5"
 
 sudo cloud-init status --wait || true
 
@@ -162,11 +164,14 @@ EXPECTED_RUNTIME=InstalledSystem EXPECTED_DISTRO="$EXPECTED_DISTRO" \
   bash tests/vm/run-guest-test.sh
 
 if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
-  if [[ "$DISTRO" != "Debian" ]]; then
-    echo "Blank-disk install acceptance is only configured for Debian." >&2
-    exit 2
-  fi
-  GAMMA_INSTALLER_BIN="$PWD/build/gamma-installer" GAMMA_TARGET_DISK=/dev/vdc bash tests/vm/run-blank-disk-install.sh
+  case "$DISTRO" in
+    Debian) TARGET_DISTRO=debian; TARGET_RELEASE="${INSTALL_RELEASE:-trixie}" ;;
+    Ubuntu) TARGET_DISTRO=ubuntu; TARGET_RELEASE="${INSTALL_RELEASE:-noble}" ;;
+    *) echo "Blank-disk install acceptance is not configured for $DISTRO." >&2; exit 2 ;;
+  esac
+  GAMMA_INSTALLER_BIN="$PWD/build/gamma-installer" GAMMA_TARGET_DISK=/dev/vdc \
+    GAMMA_TARGET_DISTRO="$TARGET_DISTRO" GAMMA_TARGET_RELEASE="$TARGET_RELEASE" \
+    bash tests/vm/run-blank-disk-install.sh
 fi
 
 echo "GUEST_VM_TEST_PASSED=$DISTRO"
@@ -182,7 +187,7 @@ if [[ "$guest_status" -ne 0 ]]; then
 fi
 
 if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
-  echo "::group::First boot from the installed Debian disk"
+  echo "::group::First boot from the installed $DISTRO disk"
   cleanup
   rm -f "$QEMU_PID"
   BOOT_PID="$WORK_DIR/installed-boot.pid"
@@ -194,11 +199,11 @@ if [[ "$RUN_INSTALL_E2E" == "true" ]]; then
     sleep 2
   done
   if [[ "$booted" != "true" ]]; then
-    echo "Installed Debian did not reach its serial login prompt."
+    echo "Installed $DISTRO did not reach its serial login prompt."
     tail -n 160 "$FIRST_BOOT_LOG" || true
     exit 1
   fi
-  echo "INSTALLED_FIRST_BOOT_PASSED=Debian"
+  echo "INSTALLED_FIRST_BOOT_PASSED=$DISTRO"
   echo "::endgroup::"
   kill "$(cat "$BOOT_PID")" 2>/dev/null || true
 fi

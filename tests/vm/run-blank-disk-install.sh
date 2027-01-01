@@ -3,6 +3,16 @@ set -euo pipefail
 : "${GAMMA_INSTALLER_BIN:?Set GAMMA_INSTALLER_BIN to the built executable}"
 TARGET_DISK="${GAMMA_TARGET_DISK:-/dev/vdc}"
 TARGET="${GAMMA_TARGET_ROOT:-/mnt/gamma-installer-target}"
+INSTALL_DISTRO="${GAMMA_TARGET_DISTRO:-debian}"
+INSTALL_RELEASE="${GAMMA_TARGET_RELEASE:-trixie}"
+case "$INSTALL_DISTRO" in
+  debian|ubuntu) ;;
+  *) echo "Unsupported blank-disk acceptance target: $INSTALL_DISTRO" >&2; exit 2 ;;
+esac
+if [[ -z "$INSTALL_RELEASE" ]]; then
+  echo "GAMMA_TARGET_RELEASE is required for $INSTALL_DISTRO." >&2
+  exit 2
+fi
 WORK_DIR="${RUNNER_TEMP:-$HOME}/gamma-blank-disk-test"
 mkdir -p "$WORK_DIR"
 if [[ ! -x "$GAMMA_INSTALLER_BIN" ]]; then echo "Installer binary not executable" >&2; exit 2; fi
@@ -19,9 +29,9 @@ sudo -n mkdir -p "$TARGET"
 sudo -n mount "$ROOT_PART" "$TARGET"
 echo "Target root mounted at $TARGET from $ROOT_PART"
 echo "::endgroup::"
-echo "::group::Debian netinstall bootstrap"
-sudo -n "$GAMMA_INSTALLER_BIN" --plan-bootstrap --distro debian --release trixie --target "$TARGET"
-sudo -n "$GAMMA_INSTALLER_BIN" --execute-bootstrap --distro debian --release trixie --target "$TARGET" --confirm-target "$TARGET"
+echo "::group::$INSTALL_DISTRO netinstall bootstrap"
+sudo -n "$GAMMA_INSTALLER_BIN" --plan-bootstrap --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET"
+sudo -n "$GAMMA_INSTALLER_BIN" --execute-bootstrap --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET" --confirm-target "$TARGET"
 echo "::endgroup::"
 ROOT_UUID="$(sudo -n blkid -s UUID -o value "$ROOT_PART")"
 test -n "$ROOT_UUID"
@@ -44,5 +54,5 @@ test -s "$TARGET/boot/grub/grub.cfg"
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
 find "$TARGET/boot" -maxdepth 1 -type f \( -name 'initrd*' -o -name 'initramfs*' \) -print -quit | grep -q .
 sudo -n umount "$TARGET"
-echo "DEBIAN_BLANK_DISK_INSTALL_PASSED=true"
+echo "${INSTALL_DISTRO^^}_BLANK_DISK_INSTALL_PASSED=true"
 echo "::endgroup::"

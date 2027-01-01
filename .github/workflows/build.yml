@@ -51,11 +51,13 @@ jobs:
           - distro: Debian
             expected_distro: Debian
             image_url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+            install_release: trixie
             run_install_e2e: true
           - distro: Ubuntu
             expected_distro: Ubuntu
             image_url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-            run_install_e2e: false
+            install_release: noble
+            run_install_e2e: true
           - distro: Arch
             expected_distro: Arch Linux
             image_url: https://fastly.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2
@@ -92,6 +94,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           RUN_INSTALL_E2E: ${{ matrix.run_install_e2e }}
+          INSTALL_RELEASE: ${{ matrix.install_release }}
         run: bash tests/vm/run-qemu-cloud-guest.sh
 
       - name: Upload VM logs

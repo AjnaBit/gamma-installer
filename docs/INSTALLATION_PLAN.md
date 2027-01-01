@@ -12,7 +12,7 @@ openSUSE, Gentoo, NixOS, Linux Mint, Pop!_OS, Zorin OS, elementary OS, MX Linux,
 
 ### 1.0-A — VM coverage and backend verification
 - Keep Debian, Ubuntu, Arch and Fedora QEMU guest checks, and add Rocky Linux 10 and AlmaLinux 10.
-- Run a Debian blank-disk BIOS install to a secondary qcow2 disk, finalize user/kernel/initramfs/GRUB, reboot without the cloud image, and assert the serial login prompt.
+- Run Debian and Ubuntu blank-disk BIOS installs to secondary qcow2 disks, finalize user/kernel/initramfs/GRUB, reboot without the cloud image, and assert the serial login prompt.
 - Run the official Gamma Legacy 2.7.2 i386 ISO under QEMU and preserve the screenshot/serial evidence. This is a live-ISO boot smoke, not a Gamma install test.
 - Build the Gamma Installer executable as i386 in a separate CI job.
 - Add Gentoo using its official cloud-init image variant; its image requires an EFI-capable QEMU setup.

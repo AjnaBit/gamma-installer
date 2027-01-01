@@ -66,15 +66,15 @@ The optional **Gamma Adaptive Tuning** step detects live RAM, CPU threads, batte
 
 ## Important scope and validation boundary
 
-The current 1.0.0 code now includes storage preparation, eight native base bootstrap plans, and eight post-bootstrap finalization profiles. The CI pipeline is being expanded with a Debian blank-disk BIOS install/first-boot acceptance test, Rocky/Alma cloud guest checks, an i386 executable build, and a separate Gamma Legacy ISO QEMU boot smoke. These jobs must finish successfully before those checks are considered passed.
+The current 1.0.0 code now includes storage preparation, eight native base bootstrap plans, and eight post-bootstrap finalization profiles. The CI pipeline includes Debian and Ubuntu blank-disk BIOS install/first-boot acceptance tests, cloud guest checks for Debian/Ubuntu/Arch/Fedora/Rocky/AlmaLinux, an i386 executable build, and a separate Gamma Legacy ISO QEMU boot smoke. Each job is evidence only for the path it actually executes.
 
-- The Debian blank-disk job is the first full installation path; it does not certify the other distro backends.
+- Debian and Ubuntu have separate blank-disk BIOS installation and first-boot acceptance jobs. They do not certify Arch, Fedora, Alpine, Void, Rocky or AlmaLinux.
 - Gamma's official i386 ISO boot smoke only verifies that the live ISO starts under QEMU; it does not run Gamma Installer to install Gamma onto a blank disk.
 - Local ISO installation is not implemented; ISO inspection only recognizes ISO 9660 or known mounted-media layouts.
 - A dedicated Gamma Initramfs/Early Userspace installer runtime image has not been built and tested.
 - Secure Boot, cross-architecture installation, swap, Btrfs subvolumes, LVM, LUKS and RAID are outside the current automated path.
 - UEFI finalization currently targets x86_64 firmware only.
-- The CI matrix performs installed-cloud-guest checks for Debian, Ubuntu, Arch, Fedora, Rocky and AlmaLinux; the Debian entry additionally runs the disposable blank-disk and first-boot path. This is not equivalent to full install certification for every matrix entry.
+- The CI matrix performs installed-cloud-guest checks for Debian, Ubuntu, Arch, Fedora, Rocky and AlmaLinux. Debian and Ubuntu additionally run disposable blank-disk BIOS installation and first-boot checks. Alpine and Void still need native live-environment end-to-end coverage; the other cloud guest checks are not full-install certification.
 
 Do not install on a machine containing important data until the matching distribution/firmware path has passed the disposable-VM first-boot acceptance test.
 
