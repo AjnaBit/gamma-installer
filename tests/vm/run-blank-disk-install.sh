@@ -45,7 +45,7 @@ GRUB_TERMINAL="serial"
 GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
 GRUB
 CONFIRM="FINALIZE $TARGET $TARGET_DISK"
-printf -v FINALIZE_COMMAND '%q ' "$GAMMA_INSTALLER_BIN" --execute-finalize --distro debian --release trixie --target "$TARGET" --root-uuid "$ROOT_UUID" --root-fs ext4 --firmware bios --boot-disk "$TARGET_DISK" --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm --keyboard-layout us --timezone UTC --confirm "$CONFIRM"
+printf -v FINALIZE_COMMAND '%q ' "$GAMMA_INSTALLER_BIN" --execute-finalize --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET" --root-uuid "$ROOT_UUID" --root-fs ext4 --firmware bios --boot-disk "$TARGET_DISK" --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm --keyboard-layout us --timezone UTC --confirm "$CONFIRM"
 echo "::group::Configure user, kernel, initramfs and BIOS GRUB"
 printf '%s\n%s\n' 'GammaVmTest-1!' 'GammaVmTest-1!' | sudo -n script -q -e -c "$FINALIZE_COMMAND" "$WORK_DIR/finalization.typescript"
 grep -q '^gamma-vm:' "$TARGET/etc/passwd"

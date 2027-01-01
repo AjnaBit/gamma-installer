@@ -123,7 +123,7 @@ echo "::endgroup::"
 echo "::group::Build and test inside $DISTRO guest"
 set +e
 RUN_INSTALL_E2E="$(printenv RUN_INSTALL_E2E || echo false)"
-"${SSH[@]}" "bash -s -- '$GITHUB_SHA' '$DISTRO' '$EXPECTED_DISTRO' '$RUN_INSTALL_E2E'" <<'REMOTE' 2>&1 | tee "$GUEST_LOG"
+"${SSH[@]}" "bash -s -- '$GITHUB_SHA' '$DISTRO' '$EXPECTED_DISTRO' '$RUN_INSTALL_E2E' '$INSTALL_RELEASE'" <<'REMOTE' 2>&1 | tee "$GUEST_LOG"
 set -euo pipefail
 COMMIT="$1"
 DISTRO="$2"
