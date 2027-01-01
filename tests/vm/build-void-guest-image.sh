@@ -65,6 +65,9 @@ GRUB_DISABLE_OS_PROBER=true
 GRUB
 
 sudo chroot "$ROOT" useradd -m -G wheel -s /bin/bash gamma
+VM_PASSWORD="$(openssl rand -hex 24)"
+printf 'gamma:%s\n' "$VM_PASSWORD" | sudo chroot "$ROOT" chpasswd
+unset VM_PASSWORD
 GAMMA_UID="$(sudo chroot "$ROOT" id -u gamma)"
 GAMMA_GID="$(sudo chroot "$ROOT" id -g gamma)"
 sudo tee "$ROOT/etc/sudoers.d/10-gamma-vm" >/dev/null <<'SUDO'
