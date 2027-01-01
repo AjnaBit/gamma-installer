@@ -36,9 +36,15 @@ Alpine's manual-disk guide notes that filesystem modules and root filesystem par
 
 Alpine uses `mkinitfs` for initramfs creation. When using the native `setup-disk` path, the setup scripts handle the usual configuration. For a custom `apk --root` install, Gamma must ensure the Alpine kernel package and matching initramfs are present and invoke the target's `mkinitfs` with the target configuration. Verify root filesystem modules and root device parameters before declaring success.
 
-## 5. Gamma implementation status
+## 5. Gamma implementation and verification status
 
-Gamma's current Alpine adapter executes only `apk --root` to install `alpine-base`. It does not yet run the full `setup-alpine`/ `setup-disk` workflow, configure the target, generate fstab/initramfs or install/verify the bootloader.
+Gamma Installer 1.0.0 uses `apk --root --initdb` to bootstrap `alpine-base`. Before that transaction it writes the selected release's matching `main` and `community` URLs to the target's `/etc/apk/repositories`. The community repository is needed for the `shadow` package used by the finalizer.
+
+The finalizer installs `linux-lts`, `mkinitfs`, `tzdata`, `networkmanager`, `sudo`, `shadow`, XKB and the BIOS/UEFI GRUB subpackage. It uses Alpine's `adduser` and `wheel` group, sets the password through `chpasswd`, generates initramfs using the target's `mkinitfs` configuration, and enables NetworkManager with OpenRC's `rc-update`.
+
+This is Gamma's custom `apk --root` flow; it does **not** run Alpine's complete `setup-alpine` / `setup-disk` scripts. The target root and optional ESP must already be mounted, and Gamma generates fstab using the selected filesystem UUIDs.
+
+**Verification boundary:** plan-generation tests cover the Alpine backend, but Alpine is not yet present in the disposable-VM first-boot matrix. The custom bootloader, initramfs, OpenRC service and account flow need Alpine guest acceptance before this backend is declared fully supported.
 
 ## Official references
 
