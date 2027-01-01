@@ -116,6 +116,21 @@ fi
 
 grep -q '^gamma-vm:' "$TARGET/etc/passwd"
 test -s "$TARGET/$GRUB_CONFIG"
+
+# Ensure non-systemd targets expose a serial login for the QEMU first-boot check.
+if [[ "$INSTALL_DISTRO" == "alpine" ]]; then
+  if ! sudo -n grep -q '^ttyS0::respawn:' "$TARGET/etc/inittab"; then
+    echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' | sudo -n tee -a "$TARGET/etc/inittab" >/dev/null
+  fi
+elif [[ "$INSTALL_DISTRO" == "void" ]]; then
+  sudo -n install -d "$TARGET/etc/sv/agetty-ttyS0"
+  sudo -n tee "$TARGET/etc/sv/agetty-ttyS0/run" >/dev/null <<'VOIDGETTY'
+#!/bin/sh
+exec /sbin/agetty -L 115200 ttyS0 vt100
+VOIDGETTY
+  sudo -n chmod +x "$TARGET/etc/sv/agetty-ttyS0/run"
+  sudo -n ln -sfn /etc/sv/agetty-ttyS0 "$TARGET/var/service/agetty-ttyS0"
+fi
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
 find "$TARGET/boot" -maxdepth 1 -type f \\( -name 'initrd*' -o -name 'initramfs*' \\) -print -quit | grep -q .
 sudo -n umount "$TARGET"
