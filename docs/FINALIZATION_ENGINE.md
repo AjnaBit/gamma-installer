@@ -19,8 +19,8 @@ The finalization wizard is run after the root partition and optional EFI System 
 | Ubuntu | linux-generic + initramfs-tools | `passwd` / `chpasswd` | NetworkManager | GRUB + shim on the signed UEFI package path |
 | Arch | linux + mkinitcpio | `shadow` / `chpasswd` | NetworkManager | GRUB |
 | Fedora | kernel + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
-| Rocky Linux 10 | kernel-core + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
-| AlmaLinux 10 | kernel-core + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
+| Rocky Linux 10 | kernel meta-package + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
+| AlmaLinux 10 | kernel meta-package + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
 | Alpine | linux-lts + mkinitfs | `shadow` / `chpasswd` | OpenRC NetworkManager | GRUB |
 | Void | linux + dracut, XBPS reconfigure | `shadow` / `chpasswd` | runit NetworkManager service | GRUB |
 

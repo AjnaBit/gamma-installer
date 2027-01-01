@@ -82,6 +82,14 @@ int main() {
                                                     passwordPackage) != command.arguments.end();
                                }),
                                (std::string(distro) + " installs its native password utilities").c_str());
+            if (distro == std::string("rocky") || distro == std::string("almalinux")) {
+                failures += !check(std::any_of(plan->commands.begin(), plan->commands.end(),
+                                   [](const gamma::FinalizeCommand& command) {
+                                       return std::find(command.arguments.begin(), command.arguments.end(),
+                                                        "kernel") != command.arguments.end();
+                                   }),
+                                   (std::string(distro) + " installs the kernel meta-package and its required module subpackages").c_str());
+            }
             failures += !check(plan->confirmation.rfind("FINALIZE ", 0) == 0,
                                (std::string(distro) + " uses explicit confirmation").c_str());
         }

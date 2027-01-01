@@ -45,8 +45,8 @@ The TUI includes a distribution-specific finalizer for the eight current bootstr
 - Fedora: DNF installroot, dracut and GRUB2.
 - Alpine: apk, mkinitfs and GRUB.
 - Void: XBPS, dracut and GRUB.
-- Rocky Linux: DNF, kernel-core, dracut and GRUB2.
-- AlmaLinux: DNF, kernel-core, dracut and GRUB2.
+- Rocky Linux: DNF, kernel meta-package, dracut and GRUB2.
+- AlmaLinux: DNF, kernel meta-package, dracut and GRUB2.
 
 The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone/keyboard, creates a user, and sets its password through `chpasswd`. Gamma reads the password twice with terminal echo disabled and streams it to the target through stdin; it is not placed in command arguments, environment variables, plan output or logs. It then enables networking and verifies kernel/initramfs/GRUB outputs. Debian i386 BIOS finalization is supported when running the 32-bit build; the other initial profiles remain x86_64, and UEFI remains x86_64-only.
 

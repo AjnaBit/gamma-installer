@@ -8,7 +8,7 @@ Gamma writes a target repository file for BaseOS and AppStream, then invokes DNF
 
 ## 2. Target finalization
 
-The finalizer writes UUID-based `/etc/fstab`, hostname/hosts, locale, timezone, keyboard and sudoers configuration. It uses DNF installroot to install `kernel-core`, `dracut`, `tzdata`, NetworkManager, sudo, `shadow-utils`, GRUB2 and keyboard support.
+The finalizer writes UUID-based `/etc/fstab`, hostname/hosts, locale, timezone, keyboard and sudoers configuration. It uses DNF installroot to install `kernel` meta-package (kernel image plus required module subpackages), `dracut`, `tzdata`, NetworkManager, sudo, `shadow-utils`, GRUB2 and keyboard support.
 
 The administrator account is added to `wheel`. Gamma asks for the password twice with terminal echo disabled and sends it to the target's `chpasswd` utility through stdin. The secret is not stored in process arguments, environment variables, the command plan, a config file, a temporary file or logs.
 
