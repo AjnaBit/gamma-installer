@@ -48,7 +48,7 @@ The TUI includes a distribution-specific finalizer for the eight current bootstr
 - Rocky Linux: DNF, kernel-core, dracut and GRUB2.
 - AlmaLinux: DNF, kernel-core, dracut and GRUB2.
 
-The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone/keyboard, creates a user and prompts for the password interactively, enables networking and verifies kernel/initramfs/GRUB outputs. Debian i386 BIOS finalization is supported when running the 32-bit build; the other initial profiles remain x86_64, and UEFI remains x86_64-only.
+The finalizer verifies the mounted root/ESP UUIDs before running, writes fstab using UUIDs, configures hostname/locale/timezone/keyboard, creates a user, and sets its password through `chpasswd`. Gamma reads the password twice with terminal echo disabled and streams it to the target through stdin; it is not placed in command arguments, environment variables, plan output or logs. It then enables networking and verifies kernel/initramfs/GRUB outputs. Debian i386 BIOS finalization is supported when running the 32-bit build; the other initial profiles remain x86_64, and UEFI remains x86_64-only.
 
 The optional **Gamma Adaptive Tuning** step detects live RAM, CPU threads, battery presence and rotational storage. It selects the ultra-low/low/balanced/standard profile, configures existing ZRAM/TLP/preload/EarlyOOM services according to Gamma's policy, writes `/etc/gamma/adaptive-tuning.conf`, and migrates `/home/gamma/.e` to the new user when present. It does not install optional tuning packages that are absent from the target. See [docs/GAMMA_ADAPTIVE_TUNING.md](docs/GAMMA_ADAPTIVE_TUNING.md). BIOS mode checks that the selected boot disk is the parent disk of the mounted root partition. UEFI currently uses the x86_64 removable/fallback GRUB path and does not configure Secure Boot.
 
@@ -117,6 +117,8 @@ For the native workflow requirements for each distribution, see [docs/DISTRIBUTI
 - Fedora: [DNF Command Reference](https://dnf.readthedocs.io/en/latest/command_ref.html), [Fedora GRUB2 guide](https://docs.fedoraproject.org/en-US/quick-docs/grub2-bootloader/)
 - Alpine: [Alpine User Handbook](https://docs.alpinelinux.org/user-handbook/0.1a/Installing/setup_alpine.html), [System Disk Mode](https://wiki.alpinelinux.org/wiki/System_Disk_Mode)
 - Void: [Void chroot installation guide](https://docs.voidlinux.org/installation/guides/chroot.html), [Kernel and initramfs](https://docs.voidlinux.org/config/kernel.html)
+- Rocky Linux 10: [Installation guide](https://docs.rockylinux.org/10/guides/installation/), [release lifecycle](https://docs.rockylinux.org/releases/)
+- AlmaLinux 10: [Installation guide](https://wiki.almalinux.org/documentation/installation-guide)
 
 ## Contributing
 
