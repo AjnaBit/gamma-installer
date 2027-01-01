@@ -1062,15 +1062,6 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
         else (void)unsetenv("XBPS_ARCH");
     };
 
-    // Ask only after root, TTY, mount and target preflight checks have passed.
-    auto confirmedPassword = readConfirmedPassword(error);
-    if (!confirmedPassword) {
-        restoreXbpsArch();
-        return 2;
-    }
-    std::string password = std::move(*confirmedPassword);
-    SecretWiper passwordWiper{password};
-
     for (const auto& command : plan.commands) {
         std::cout << "\n[Gamma Installer] " << command.purpose << "\n"
                   << "[Gamma Installer] $ " << renderFinalizeCommand(command) << "\n";
@@ -1078,6 +1069,15 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
         args.insert(args.end(), command.arguments.begin(), command.arguments.end());
         int status = 0;
         if (command.sensitiveStdin) {
+            // Collect the secret only when the target account exists and every
+            // package/kernel/bootloader step before chpasswd has succeeded.
+            auto confirmedPassword = readConfirmedPassword(error);
+            if (!confirmedPassword) {
+                restoreXbpsArch();
+                return 2;
+            }
+            std::string password = std::move(*confirmedPassword);
+            SecretWiper passwordWiper{password};
             std::string payload = plan.request.username + ":" + password + "\n";
             status = runWithInput(args, payload);
             eraseSecret(payload);
