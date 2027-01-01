@@ -109,7 +109,7 @@ if {!$finalization_ok} {
 exit $child_status
 EXPECT
 
-if grep -Fq "$(printf '\\x47\\x61\\x6d\\x6d\\x61\\x56\\x6d\\x54\\x65\\x73\\x74\\x2d\\x31\\x21')" "$WORK_DIR/finalization.log"; then
+if grep -Fq "$(printf '\x47\x61\x6d\x6d\x61\x56\x6d\x54\x65\x73\x74\x2d\x31\x21')" "$WORK_DIR/finalization.log"; then
   echo "ERROR: The test password appeared in the finalization terminal log." >&2
   exit 23
 fi
