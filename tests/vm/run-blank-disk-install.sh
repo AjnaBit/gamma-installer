@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${GAMMA_INSTALLER_BIN:?Set GAMMA_INSTALLER_BIN to the built executable}"
+command -v expect >/dev/null 2>&1 || { echo "expect is required for interactive password acceptance." >&2; exit 2; }
 TARGET_DISK="${GAMMA_TARGET_DISK:-/dev/vdc}"
 TARGET="${GAMMA_TARGET_ROOT:-/mnt/gamma-installer-target}"
 INSTALL_DISTRO="${GAMMA_TARGET_DISTRO:-debian}"
