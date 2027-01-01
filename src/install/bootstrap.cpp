@@ -185,9 +185,11 @@ std::optional<BootstrapPlan> makeNativePlan(
             return std::nullopt;
         }
         plan.backend = "dnf --installroot";
-        BootstrapCommand command{"dnf", {"-y", "--installroot=" + *target,
+        BootstrapCommand command{"dnf", {"-y", "--use-host-config", "--installroot=" + *target,
             "--releasever=" + request.release, "--setopt=install_weak_deps=False",
-            "install", "@core"}, "Install Fedora's Core package group into the target root."};
+            "install", "bash", "coreutils", "filesystem", "glibc-minimal-langpack",
+            "systemd", "passwd", "shadow-utils", "sudo", "util-linux"},
+            "Install Fedora's minimal bootable base package set into the target root."};
         command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
         plan.commands.push_back(std::move(command));
         plan.notes.emplace_back("DNF uses the host's configured repositories and native architecture.");
@@ -201,10 +203,10 @@ std::optional<BootstrapPlan> makeNativePlan(
             ? "https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-" + request.release
             : "https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-" + request.release;
         std::ostringstream repoFile;
-        repoFile << "[baseos]\nname=" << distro << " $releasever - BaseOS\n"
+        repoFile << "[gamma-baseos]\nname=" << distro << " $releasever - BaseOS\n"
                  << "baseurl=" << base << "/$releasever/BaseOS/$basearch/os/\n"
                  << "enabled=1\ngpgcheck=1\ngpgkey=" << key << "\n\n"
-                 << "[appstream]\nname=" << distro << " $releasever - AppStream\n"
+                 << "[gamma-appstream]\nname=" << distro << " $releasever - AppStream\n"
                  << "baseurl=" << base << "/$releasever/AppStream/$basearch/os/\n"
                  << "enabled=1\ngpgcheck=1\ngpgkey=" << key << "\n";
         plan.files.push_back({"etc/yum.repos.d/gamma-installer.repo",
@@ -212,6 +214,7 @@ std::optional<BootstrapPlan> makeNativePlan(
         BootstrapCommand command{"dnf", {"-y", "--installroot=" + *target,
             "--releasever=" + request.release,
             "--setopt=reposdir=" + *target + "/etc/yum.repos.d",
+            "--disablerepo=*", "--enablerepo=gamma-baseos", "--enablerepo=gamma-appstream",
             "--setopt=install_weak_deps=False", "install", "@core"},
             "Install " + std::string(distro) + " Core packages from official signed repositories."};
         command.arguments.insert(command.arguments.end(), request.packages.begin(), request.packages.end());
