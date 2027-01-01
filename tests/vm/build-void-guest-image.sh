@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WORK_DIR="\${RUNNER_TEMP:-$PWD}/gamma-vm-Void"
+WORK_DIR="${RUNNER_TEMP:-$PWD}/gamma-vm-Void"
 ROOTFS="$WORK_DIR/void-rootfs.tar.xz"
 RAW_IMAGE="$WORK_DIR/void-base.raw"
 QCOW_IMAGE="$WORK_DIR/void-base.qcow2"
@@ -12,7 +12,7 @@ MOUNTED=()
 mkdir -p "$WORK_DIR" "$ROOT"
 cleanup() {
   set +e
-  for ((i=\${#MOUNTED[@]}-1; i>=0; i--)); do sudo umount -lf "\${MOUNTED[$i]}" 2>/dev/null; done
+  for ((i=${#MOUNTED[@]}-1; i>=0; i--)); do sudo umount -lf "${MOUNTED[$i]}" 2>/dev/null; done
   if [[ -n "$LOOP_DEVICE" ]]; then sudo losetup -d "$LOOP_DEVICE" 2>/dev/null; fi
 }
 trap cleanup EXIT
@@ -26,7 +26,7 @@ LOOP_DEVICE="$(sudo losetup --find --show --partscan "$RAW_IMAGE")"
 sudo parted -s "$LOOP_DEVICE" mklabel msdos mkpart primary ext4 1MiB 100%
 sudo partprobe "$LOOP_DEVICE"
 sudo udevadm settle
-ROOT_PART="\${LOOP_DEVICE}p1"
+ROOT_PART="${LOOP_DEVICE}p1"
 for attempt in $(seq 1 30); do [[ -b "$ROOT_PART" ]] && break; sleep 1; done
 sudo mkfs.ext4 -F "$ROOT_PART"
 sudo mount "$ROOT_PART" "$ROOT"
@@ -107,7 +107,7 @@ sudo ln -sfn /etc/sv/agetty-ttyS0 "$ROOT/var/service/agetty-ttyS0"
 sudo chroot "$ROOT" grub-mkconfig -o /boot/grub/grub.cfg
 sudo grub-install --target=i386-pc --boot-directory="$ROOT/boot" "$LOOP_DEVICE"
 
-for ((i=\${#MOUNTED[@]}-1; i>=1; i--)); do sudo umount -lf "\${MOUNTED[$i]}"; done
+for ((i=${#MOUNTED[@]}-1; i>=1; i--)); do sudo umount -lf "${MOUNTED[$i]}"; done
 MOUNTED=("$ROOT")
 sudo sync
 sudo umount "$ROOT"
