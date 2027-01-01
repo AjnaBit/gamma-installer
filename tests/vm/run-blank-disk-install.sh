@@ -123,11 +123,11 @@ if [[ "$INSTALL_DISTRO" == "alpine" ]]; then
     echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' | sudo -n tee -a "$TARGET/etc/inittab" >/dev/null
   fi
 elif [[ "$INSTALL_DISTRO" == "void" ]]; then
+  AGETTY_PATH=/sbin/agetty
+  if [[ ! -x "$TARGET$AGETTY_PATH" ]]; then AGETTY_PATH=/usr/bin/agetty; fi
+  sudo -n test -x "$TARGET$AGETTY_PATH"
   sudo -n install -d "$TARGET/etc/sv/agetty-ttyS0"
-  sudo -n tee "$TARGET/etc/sv/agetty-ttyS0/run" >/dev/null <<'VOIDGETTY'
-#!/bin/sh
-exec /sbin/agetty -L 115200 ttyS0 vt100
-VOIDGETTY
+  printf '#!/bin/sh\nexec %s -L 115200 ttyS0 vt100\n' "$AGETTY_PATH" | sudo -n tee "$TARGET/etc/sv/agetty-ttyS0/run" >/dev/null
   sudo -n chmod +x "$TARGET/etc/sv/agetty-ttyS0/run"
   sudo -n ln -sfn /etc/sv/agetty-ttyS0 "$TARGET/var/service/agetty-ttyS0"
 fi
