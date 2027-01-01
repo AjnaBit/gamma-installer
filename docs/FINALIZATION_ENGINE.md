@@ -9,20 +9,24 @@ The finalization wizard is run after the root partition and optional EFI System 
 - In UEFI mode, the ESP is mounted at the selected target path and its UUID matches.
 - In BIOS mode, the selected boot device is a whole-disk block device and its parent relationship matches the mounted root partition.
 - The requested account, hostname, timezone and distribution profile pass validation.
-- The operation requires root and a TTY, because the account password is entered interactively through the target's `passwd` program.
+- The operation requires root and a TTY. After firmware, disk, UUID and mount preflight, Gamma asks for the account password twice with terminal echo disabled, then sends it to the target `chpasswd` tool through a stdin pipe.
 
 ## Distribution-specific finalization
 
-| Distribution | Kernel/initramfs | Networking | Bootloader |
-|---|---|---|---|
-| Debian | linux-image-amd64 + initramfs-tools | NetworkManager | GRUB |
-| Ubuntu | linux-generic + initramfs-tools | NetworkManager | GRUB |
-| Arch | linux + mkinitcpio | NetworkManager | GRUB |
-| Fedora | DNF installroot kernel/dracut | NetworkManager | GRUB2 |
-| Alpine | linux-lts + mkinitfs | OpenRC NetworkManager | GRUB |
-| Void | linux + dracut, XBPS reconfigure | runit NetworkManager service | GRUB |
+| Distribution | Kernel/initramfs | Password tool package | Networking | Bootloader |
+|---|---|---|---|---|
+| Debian | linux-image + initramfs-tools | `passwd` / `chpasswd` | NetworkManager | GRUB |
+| Ubuntu | linux-generic + initramfs-tools | `passwd` / `chpasswd` | NetworkManager | GRUB + shim on the signed UEFI package path |
+| Arch | linux + mkinitcpio | `shadow` / `chpasswd` | NetworkManager | GRUB |
+| Fedora | kernel + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
+| Rocky Linux 10 | kernel-core + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
+| AlmaLinux 10 | kernel-core + dracut | `shadow-utils` / `chpasswd` | NetworkManager | GRUB2 |
+| Alpine | linux-lts + mkinitfs | `shadow` / `chpasswd` | OpenRC NetworkManager | GRUB |
+| Void | linux + dracut, XBPS reconfigure | `shadow` / `chpasswd` | runit NetworkManager service | GRUB |
 
-The generated fstab uses filesystem UUIDs. System identity includes hostname, hosts file, C.UTF-8 locale, timezone, sudoers entry and an administrator account.
+The generated fstab uses filesystem UUIDs. System identity includes hostname, hosts file, C.UTF-8 locale, timezone, sudoers entry and an administrator account. Debian and Ubuntu use the `sudo` group; Arch, Fedora, Rocky, Alma, Alpine and Void use `wheel`.
+
+The finalizer explicitly installs the target's password utilities: Debian/Ubuntu `passwd`, Arch/Alpine/Void `shadow`, and Fedora/Rocky/Alma `shadow-utils`. Alpine also configures the matching release's APK `main` and `community` repositories so that its `shadow` package is available.
 
 ## Scope restrictions
 
@@ -44,6 +48,13 @@ Alpine's bootloader packages are architecture-specific subpackages of GRUB: the 
 
 ## User account and keyboard
 
-The finalization wizard asks for an optional full name, a login name, keyboard layout, layout-switch shortcut, and timezone. The account is created in the target system and added to the distribution's administrative group (`sudo` on Debian/Ubuntu, `wheel` on Arch/Fedora/Alpine/Void). The password is entered twice by the distribution's `passwd` tool in the interactive terminal; it is never stored in the plan, a config file, or command-line arguments.
+The finalization wizard asks for an optional full name, a login name, keyboard layout, layout-switch shortcut, and timezone. The account is created in the target system and added to the distribution's administrative group (`sudo` on Debian/Ubuntu, `wheel` on Arch/Fedora/Alpine/Void). The password is entered twice by Gamma with terminal echo disabled. The `username:password` record is streamed to the target's `chpasswd` through stdin; it is not stored in the plan, config files, process arguments, environment variables, temporary files or logs. The target OS writes only the resulting password hash to `/etc/shadow`.
 
 Supported quick keyboard choices in the TUI are US (`us`), French (`fr`), Arabic (`ara`), German (`de`) and Spanish (`es`). The selected XKB layout and optional variant are written to `/etc/X11/xorg.conf.d/00-keyboard.conf`. Debian and Ubuntu also receive `/etc/default/keyboard`. The default language-switch shortcut is Alt+Shift; Ctrl+Shift, Super+Space and no shortcut are also available. This configures XKB/X11; a separate virtual-console keymap selector is not yet exposed.
+
+
+## Verification status
+
+The unit tests verify plan generation for all eight finalizer profiles. The current CI matrix has Debian and Ubuntu blank-disk installation paths; Arch, Fedora, Rocky and AlmaLinux have cloud-guest integration jobs but not blank-disk first-boot acceptance. Alpine and Void still need dedicated guest workflows. Do not describe all eight as end-to-end validated until each boots from a fresh target disk with the installer media removed.
+
+The current installer scope is limited to the filesystem and firmware paths explicitly accepted by the code. Secure Boot is not certified; advanced layouts (Btrfs subvolumes, LVM, LUKS and RAID) are not implemented.
