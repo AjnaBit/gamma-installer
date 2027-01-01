@@ -48,9 +48,17 @@ Select the path from the live firmware mode, target architecture, mounted partit
 
 Generate the target GRUB configuration after the bootloader packages and kernel are present. Verify the resulting EFI or BIOS files and that the configuration references the target kernel/initramfs.
 
-## 6. Gamma implementation status
+## 6. Gamma implementation and verification status
 
-The current Debian adapter only executes the `debootstrap` base bootstrap into an existing empty mounted target. It does not yet generate fstab, enter/configure the target, install a kernel/initramfs, configure GRUB or prove first boot. These are separate implementation and VM-acceptance tasks.
+Gamma Installer 1.0.0 implements a two-stage Debian path:
+
+1. The bootstrap adapter runs `debootstrap --variant=minbase` for the selected suite into the mounted target.
+2. The shared finalizer writes UUID-based `/etc/fstab`, hostname/hosts, locale, timezone, XKB settings and sudoers; installs the Debian kernel, `initramfs-tools`, NetworkManager, `sudo`, `passwd` and firmware-appropriate GRUB packages; generates initramfs and GRUB configuration; then verifies the kernel/initramfs/GRUB files.
+3. The requested user is created with `useradd` in the `sudo` group. Password setup uses `chpasswd` from Debian's `passwd` package. Gamma reads it twice with terminal echo disabled and sends `username:password` through a pipe to the target chroot's stdin. It is not placed in process arguments, environment variables, plan output or temporary files.
+
+APT execution is noninteractive and uses dpkg's `--force-confdef` and `--force-confold` options to avoid configuration prompts that previously stalled automated runs.
+
+**Verification boundary:** plan-generation tests cover Debian. The CI workflow has a Debian blank-disk installation path, but a green build or successful bootstrap alone is not first-boot acceptance. The workflow must complete the finalizer and boot the installed disk without the live ISO before Debian can be marked fully accepted. Debian i386 is BIOS-only in the current compatibility scope; UEFI finalization requires x86_64.
 
 ## Official references
 
