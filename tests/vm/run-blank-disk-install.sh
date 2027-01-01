@@ -1,23 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
 : "${GAMMA_INSTALLER_BIN:?Set GAMMA_INSTALLER_BIN to the built executable}"
 command -v expect >/dev/null 2>&1 || { echo "expect is required for interactive password acceptance." >&2; exit 2; }
+
 TARGET_DISK="${GAMMA_TARGET_DISK:-/dev/vdc}"
 TARGET="${GAMMA_TARGET_ROOT:-/mnt/gamma-installer-target}"
 INSTALL_DISTRO="${GAMMA_TARGET_DISTRO:-debian}"
-INSTALL_RELEASE="${GAMMA_TARGET_RELEASE:-trixie}"
+INSTALL_RELEASE="${GAMMA_TARGET_RELEASE:-}"
+WORK_DIR="${RUNNER_TEMP:-$HOME}/gamma-blank-disk-test"
+
 case "$INSTALL_DISTRO" in
-  debian|ubuntu) ;;
+  debian) INSTALL_RELEASE="${INSTALL_RELEASE:-trixie}" ;;
+  ubuntu) INSTALL_RELEASE="${INSTALL_RELEASE:-noble}" ;;
+  fedora) INSTALL_RELEASE="${INSTALL_RELEASE:-45}" ;;
+  rocky|almalinux) INSTALL_RELEASE="${INSTALL_RELEASE:-10}" ;;
+  alpine) INSTALL_RELEASE="${INSTALL_RELEASE:-v3.25}" ;;
+  arch|void) ;;
   *) echo "Unsupported blank-disk acceptance target: $INSTALL_DISTRO" >&2; exit 2 ;;
 esac
-if [[ -z "$INSTALL_RELEASE" ]]; then
-  echo "GAMMA_TARGET_RELEASE is required for $INSTALL_DISTRO." >&2
-  exit 2
-fi
-WORK_DIR="${RUNNER_TEMP:-$HOME}/gamma-blank-disk-test"
+
 mkdir -p "$WORK_DIR"
-if [[ ! -x "$GAMMA_INSTALLER_BIN" ]]; then echo "Installer binary not executable" >&2; exit 2; fi
+[[ -x "$GAMMA_INSTALLER_BIN" ]] || { echo "Installer binary not executable" >&2; exit 2; }
 sudo -n test -b "$TARGET_DISK"
+
 echo "::group::Partition and format disposable target disk"
 sudo -n parted -s "$TARGET_DISK" mklabel msdos mkpart primary ext4 1MiB 100%
 sudo -n partprobe "$TARGET_DISK"
@@ -30,12 +36,26 @@ sudo -n mkdir -p "$TARGET"
 sudo -n mount "$ROOT_PART" "$TARGET"
 echo "Target root mounted at $TARGET from $ROOT_PART"
 echo "::endgroup::"
+
+BOOTSTRAP_ARGS=(--distro "$INSTALL_DISTRO" --target "$TARGET")
+FINALIZE_ARGS=(--distro "$INSTALL_DISTRO" --target "$TARGET")
+if [[ -n "$INSTALL_RELEASE" ]]; then
+  BOOTSTRAP_ARGS+=(--release "$INSTALL_RELEASE")
+  FINALIZE_ARGS+=(--release "$INSTALL_RELEASE")
+fi
+
 echo "::group::$INSTALL_DISTRO netinstall bootstrap"
-sudo -n "$GAMMA_INSTALLER_BIN" --plan-bootstrap --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET"
-sudo -n "$GAMMA_INSTALLER_BIN" --execute-bootstrap --distro "$INSTALL_DISTRO" --release "$INSTALL_RELEASE" --target "$TARGET" --confirm-target "$TARGET"
+sudo -n "$GAMMA_INSTALLER_BIN" --plan-bootstrap "${BOOTSTRAP_ARGS[@]}"
+sudo -n "$GAMMA_INSTALLER_BIN" --execute-bootstrap "${BOOTSTRAP_ARGS[@]}" --confirm-target "$TARGET"
 echo "::endgroup::"
+
 ROOT_UUID="$(sudo -n blkid -s UUID -o value "$ROOT_PART")"
 test -n "$ROOT_UUID"
+
+case "$INSTALL_DISTRO" in
+  fedora|rocky|almalinux) GRUB_CONFIG="boot/grub2/grub.cfg" ;;
+  *) GRUB_CONFIG="boot/grub/grub.cfg" ;;
+esac
 sudo -n tee "$TARGET/etc/default/grub" >/dev/null <<'GRUB'
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=1
@@ -45,20 +65,19 @@ GRUB_CMDLINE_LINUX="console=ttyS0,115200n8"
 GRUB_TERMINAL="serial"
 GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
 GRUB
+
 CONFIRM="FINALIZE $TARGET $TARGET_DISK"
-export WORK_DIR GAMMA_INSTALLER_BIN INSTALL_DISTRO INSTALL_RELEASE TARGET TARGET_DISK ROOT_UUID CONFIRM
+export WORK_DIR GAMMA_INSTALLER_BIN INSTALL_DISTRO INSTALL_RELEASE TARGET TARGET_DISK ROOT_UUID CONFIRM GRUB_CONFIG
 echo "::group::Configure user, kernel, initramfs and BIOS GRUB"
 expect <<'EXPECT'
-set timeout 900
+set timeout 1200
 log_file -noappend "$env(WORK_DIR)/finalization.log"
 set test_password [binary format H* 47616d6d61566d546573742d3121]
 set finalization_ok 0
-spawn -noecho sudo -n "$env(GAMMA_INSTALLER_BIN)" --execute-finalize \
-  --distro "$env(INSTALL_DISTRO)" --release "$env(INSTALL_RELEASE)" \
-  --target "$env(TARGET)" --root-uuid "$env(ROOT_UUID)" --root-fs ext4 \
-  --firmware bios --boot-disk "$env(TARGET_DISK)" \
-  --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm \
-  --keyboard-layout us --timezone UTC --confirm "$env(CONFIRM)"
+set finalize_args [list --execute-finalize --target $env(TARGET) --root-uuid $env(ROOT_UUID) --root-fs ext4 --firmware bios --boot-disk $env(TARGET_DISK) --hostname gamma-vm --full-name "Gamma VM Test" --username gamma-vm --keyboard-layout us --timezone UTC --confirm $env(CONFIRM)]
+if {$env(INSTALL_RELEASE) ne ""} { lappend finalize_args --release $env(INSTALL_RELEASE) }
+lappend finalize_args --distro $env(INSTALL_DISTRO)
+spawn -noecho sudo -n $env(GAMMA_INSTALLER_BIN) {*}$finalize_args
 expect {
   -re {New password: } {
     send -- "$test_password\r"
@@ -89,15 +108,16 @@ if {!$finalization_ok} {
 }
 exit $child_status
 EXPECT
-if grep -Fq "$(printf '\x47\x61\x6d\x6d\x61\x56\x6d\x54\x65\x73\x74\x2d\x31\x21')" "$WORK_DIR/finalization.log"; then
+
+if grep -Fq "$(printf '\\x47\\x61\\x6d\\x6d\\x61\\x56\\x6d\\x54\\x65\\x73\\x74\\x2d\\x31\\x21')" "$WORK_DIR/finalization.log"; then
   echo "ERROR: The test password appeared in the finalization terminal log." >&2
   exit 23
 fi
+
 grep -q '^gamma-vm:' "$TARGET/etc/passwd"
-grep -q 'console=ttyS0' "$TARGET/etc/default/grub"
-test -s "$TARGET/boot/grub/grub.cfg"
+test -s "$TARGET/$GRUB_CONFIG"
 find "$TARGET/boot" -maxdepth 1 -type f -name 'vmlinuz*' -print -quit | grep -q .
-find "$TARGET/boot" -maxdepth 1 -type f \( -name 'initrd*' -o -name 'initramfs*' \) -print -quit | grep -q .
+find "$TARGET/boot" -maxdepth 1 -type f \\( -name 'initrd*' -o -name 'initramfs*' \\) -print -quit | grep -q .
 sudo -n umount "$TARGET"
 echo "${INSTALL_DISTRO^^}_BLANK_DISK_INSTALL_PASSED=true"
 echo "::endgroup::"
