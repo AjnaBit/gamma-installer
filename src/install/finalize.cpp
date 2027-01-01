@@ -149,7 +149,7 @@ std::optional<std::string> readHiddenLine(const char* prompt, std::string& error
         error = "Password must contain 1 to 256 characters and no line breaks.";
         return std::nullopt;
     }
-    return value;
+    return std::move(value);
 }
 
 int runWithInput(const std::vector<std::string>& args, std::string_view input) {
@@ -865,15 +865,7 @@ std::string renderFinalizeCommand(const FinalizeCommand& command) {
 }
 
 int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
-                        std::string password, std::string& error) {
-    SecretWiper passwordWiper{password};
-    if (password.empty() || password.size() > 256 ||
-        password.find('\n') != std::string::npos ||
-        password.find('\r') != std::string::npos ||
-        password.find('\0') != std::string::npos) {
-        error = "A valid administrator password is required (1 to 256 characters, no line breaks).";
-        return 2;
-    }
+                        std::string& error) {
     if (geteuid() != 0) {
         error = "Finalization requires root privileges.";
         return 2;
@@ -1069,6 +1061,16 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
         if (hadXbpsArch) (void)setenv("XBPS_ARCH", previousXbpsArch.c_str(), 1);
         else (void)unsetenv("XBPS_ARCH");
     };
+
+    // Ask only after root, TTY, mount and target preflight checks have passed.
+    auto confirmedPassword = readConfirmedPassword(error);
+    if (!confirmedPassword) {
+        restoreXbpsArch();
+        return 2;
+    }
+    std::string password = std::move(*confirmedPassword);
+    SecretWiper passwordWiper{password};
+
     for (const auto& command : plan.commands) {
         std::cout << "\n[Gamma Installer] " << command.purpose << "\n"
                   << "[Gamma Installer] $ " << renderFinalizeCommand(command) << "\n";

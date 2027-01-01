@@ -601,12 +601,7 @@ void finalizeSystem() {
               << "It is passed to the target password utility through stdin, never command arguments or logs.\n"
               << "\nWARNING: this writes the target system and installs a bootloader.\n";
     const std::string confirmation = ask("Type exactly \"" + plan->confirmation + "\" to proceed: ");
-    auto password = gamma::readConfirmedPassword(error);
-    if (!password) {
-        std::cout << "Cannot read administrator password: " << error << '\n';
-        return;
-    }
-    const int status = gamma::executeFinalizePlan(*plan, confirmation, std::move(*password), error);
+    const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
     if (status != 0) {
         std::cout << "Finalization stopped (status " << status << "): " << error << '\n';
         return;

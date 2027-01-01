@@ -107,12 +107,7 @@ int handleFinalize(int argc, char* argv[]) {
         return 2;
     }
     std::cout << "\nWARNING: this writes the target system and installs its bootloader.\n";
-    auto password = gamma::readConfirmedPassword(error);
-    if (!password) {
-        std::cerr << "Cannot read administrator password: " << error << '\n';
-        return 2;
-    }
-    const int status = gamma::executeFinalizePlan(*plan, confirmation, std::move(*password), error);
+    const int status = gamma::executeFinalizePlan(*plan, confirmation, error);
     if (status != 0) {
         std::cerr << "Finalization stopped: " << error << '\n';
         return status;
