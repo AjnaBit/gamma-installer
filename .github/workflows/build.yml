@@ -138,7 +138,9 @@ jobs:
       - name: Build official Void rootfs into a bootable QEMU guest
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-        run: bash tests/vm/build-void-guest-image.sh
+        run: |
+          set -o pipefail
+          bash tests/vm/build-void-guest-image.sh 2>&1 | tee "${RUNNER_TEMP}/void-rootfs-build.log"
       - name: Install Void into a blank virtual disk and verify first boot
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -150,6 +152,7 @@ jobs:
         with:
           name: vm-logs-Void
           path: |
+            ${{ runner.temp }}/void-rootfs-build.log
             ${{ runner.temp }}/gamma-vm-Void/serial.log
             ${{ runner.temp }}/gamma-vm-Void/guest-test.log
             ${{ runner.temp }}/gamma-vm-Void/installed-first-boot.log
