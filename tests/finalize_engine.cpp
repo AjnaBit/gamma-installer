@@ -68,10 +68,18 @@ int main() {
                                (std::string(distro) + " creates named user account").c_str());
             const auto passwordCommand = std::find_if(plan->commands.begin(), plan->commands.end(),
                 [](const gamma::FinalizeCommand& command) { return command.sensitiveStdin; });
-            failures += !check(passwordCommand != plan->commands.end() &&
-                               !passwordCommand->arguments.empty() &&
-                               passwordCommand->arguments.back() == "chpasswd",
-                               (std::string(distro) + " sets password using protected chpasswd stdin").c_str());
+            const bool rpmTarget = distro == std::string("fedora") ||
+                distro == std::string("rocky") || distro == std::string("almalinux");
+            const bool passwordInvocation = passwordCommand != plan->commands.end() &&
+                (rpmTarget
+                    ? passwordCommand->executable == "chpasswd" &&
+                      std::find(passwordCommand->arguments.begin(), passwordCommand->arguments.end(), "-P") != passwordCommand->arguments.end() &&
+                      std::find(passwordCommand->arguments.begin(), passwordCommand->arguments.end(), "-c") != passwordCommand->arguments.end() &&
+                      std::find(passwordCommand->arguments.begin(), passwordCommand->arguments.end(), "SHA512") != passwordCommand->arguments.end()
+                    : !passwordCommand->arguments.empty() &&
+                      passwordCommand->arguments.back() == "chpasswd");
+            failures += !check(passwordInvocation,
+                               (std::string(distro) + " sets password using protected offline chpasswd input").c_str());
             const std::string passwordPackage =
                 distro == std::string("debian") || distro == std::string("ubuntu") ? "passwd" :
                 distro == std::string("fedora") || distro == std::string("rocky") ||
@@ -92,8 +100,8 @@ int main() {
                         });
                 };
                 failures += !check(hasPackage("cracklib-dicts") && hasPackage("gawk") &&
-                                   hasPackage("btrfs-progs"),
-                                   (std::string(distro) + " installs password dictionary and GRUB runtime dependencies").c_str());
+                                   !hasPackage("btrfs-progs"),
+                                   (std::string(distro) + " installs password dictionary and GRUB runtime dependencies without unsupported Btrfs tooling").c_str());
                 failures += !check(std::any_of(plan->notes.begin(), plan->notes.end(),
                                    [](const std::string& note) {
                                        return note.find("host SELinux mount is excluded") != std::string::npos;
