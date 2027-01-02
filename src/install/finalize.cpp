@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdlib.h>
 #include <string>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -354,38 +355,74 @@ std::string fstabMount(const FinalizeRequest& r) {
 bool writeFile(const fs::path& path, const std::string& content, unsigned mode,
                std::string& error) {
     std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(path, ec))) {
-        error = "Refusing to replace a symbolic link: " + path.string();
-        return false;
+    fs::path current = path.root_path();
+    for (const auto& component : path.relative_path()) {
+        current /= component;
+        const auto status = fs::symlink_status(current, ec);
+        if (!ec && fs::is_symlink(status)) {
+            error = "Refusing to write through a symbolic link: " + current.string();
+            return false;
+        }
+        if (ec == std::errc::no_such_file_or_directory) ec.clear();
+        else if (ec) {
+            error = "Cannot inspect target path " + current.string() + ": " + ec.message();
+            return false;
+        }
     }
     fs::create_directories(path.parent_path(), ec);
     if (ec) {
         error = "Cannot create directory for " + path.string() + ": " + ec.message();
         return false;
     }
-    const fs::path temporary = path.string() + ".gamma-tmp";
-    {
-        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        if (!output) {
-            error = "Cannot create " + temporary.string();
-            return false;
-        }
-        output << content;
-        output.flush();
-        if (!output) {
-            error = "Cannot write " + temporary.string();
-            return false;
+
+    // mkstemp creates a unique file with O_EXCL semantics, so a pre-existing
+    // symlink in an untrusted target cannot redirect writes into the host.
+    const std::string pattern = path.string() + ".gamma-tmp-XXXXXX";
+    std::vector<char> temporaryName(pattern.begin(), pattern.end());
+    temporaryName.push_back('\0');
+    const int fd = ::mkstemp(temporaryName.data());
+    if (fd < 0) {
+        error = "Cannot safely create a temporary file for " + path.string() +
+                ": " + std::string(std::strerror(errno));
+        return false;
+    }
+    const fs::path temporary(temporaryName.data());
+    bool ok = true;
+    std::size_t offset = 0;
+    while (offset < content.size()) {
+        const ssize_t count = ::write(fd, content.data() + offset, content.size() - offset);
+        if (count > 0) offset += static_cast<std::size_t>(count);
+        else if (count < 0 && errno == EINTR) continue;
+        else {
+            error = "Cannot write temporary file for " + path.string() +
+                    ": " + std::string(std::strerror(errno));
+            ok = false;
+            break;
         }
     }
-    if (chmod(temporary.c_str(), static_cast<mode_t>(mode)) != 0) {
-        error = "Cannot set permissions on " + temporary.string();
-        fs::remove(temporary, ec);
+    if (ok && ::fchmod(fd, static_cast<mode_t>(mode)) != 0) {
+        error = "Cannot set permissions on temporary file for " + path.string() +
+                ": " + std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (ok && ::fsync(fd) != 0) {
+        error = "Cannot sync temporary file for " + path.string() +
+                ": " + std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (::close(fd) != 0 && ok) {
+        error = "Cannot close temporary file for " + path.string() +
+                ": " + std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (!ok) {
+        (void)::unlink(temporary.c_str());
         return false;
     }
     fs::rename(temporary, path, ec);
     if (ec) {
         error = "Cannot replace " + path.string() + ": " + ec.message();
-        fs::remove(temporary, ec);
+        (void)::unlink(temporary.c_str());
         return false;
     }
     return true;
