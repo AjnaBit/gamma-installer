@@ -50,8 +50,8 @@ case "$DISTRO" in
   Debian|Ubuntu) SUDO_GROUP=sudo; CLOUD_EXTRA_PACKAGES=""; CLOUD_RUNCMD="" ;;
   Alpine)
     SUDO_GROUP=wheel
-    CLOUD_EXTRA_PACKAGES="  - openssh"
-    CLOUD_RUNCMD="$(printf 'runcmd:\n  - [ ssh-keygen, -A ]\n  - [ rc-update, add, sshd, default ]\n  - [ rc-service, sshd, start ]')"
+    CLOUD_EXTRA_PACKAGES="  - openssh-server"
+    CLOUD_RUNCMD="$(printf 'runcmd:\n  - [ sh, -c, "ssh-keygen -A && rc-update add sshd default && rc-service sshd start" ]')"
     ;;
   Fedora|Arch|Rocky|AlmaLinux) SUDO_GROUP=wheel; CLOUD_EXTRA_PACKAGES=""; CLOUD_RUNCMD="" ;;
   *) echo "Unsupported distro: $DISTRO" >&2; exit 2 ;;
@@ -133,7 +133,11 @@ for attempt in $(seq 1 180); do
 done
 if [[ "$ready" != true ]]; then
   echo "Guest did not become reachable over SSH."
-  tail -n 100 "$SERIAL_LOG" || true
+  echo "Verbose SSH diagnostic:"
+  ssh -vvv -i "$SSH_KEY" -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null gamma@127.0.0.1 true || true
+  echo "Serial console tail:"
+  tail -n 160 "$SERIAL_LOG" || true
   exit 1
 fi
 echo "Guest booted and SSH is available."
