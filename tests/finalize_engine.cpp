@@ -80,6 +80,34 @@ int main() {
                       passwordCommand->arguments.back() == "chpasswd");
             failures += !check(passwordInvocation,
                                (std::string(distro) + " sets password using protected offline chpasswd input").c_str());
+            if (rpmTarget) {
+                const auto labelPosition = [&](const std::string& reference,
+                                                const std::string& targetFile) {
+                    return std::find_if(plan->commands.begin(), plan->commands.end(),
+                        [&](const gamma::FinalizeCommand& command) {
+                            return command.executable == "chcon" &&
+                                   command.arguments == std::vector<std::string>{
+                                       "--reference=" + reference, targetFile};
+                        });
+                };
+                const auto passwdBefore = labelPosition("/etc/passwd", (root / "etc/passwd").string());
+                const auto shadowBefore = labelPosition("/etc/shadow", (root / "etc/shadow").string());
+                const auto passwdAfter = std::find_if(std::next(passwordCommand), plan->commands.end(),
+                    [&](const gamma::FinalizeCommand& command) {
+                        return command.executable == "chcon" &&
+                               command.arguments == std::vector<std::string>{
+                                   "--reference=/etc/passwd", (root / "etc/passwd").string()};
+                    });
+                const auto shadowAfter = std::find_if(std::next(passwordCommand), plan->commands.end(),
+                    [&](const gamma::FinalizeCommand& command) {
+                        return command.executable == "chcon" &&
+                               command.arguments == std::vector<std::string>{
+                                   "--reference=/etc/shadow", (root / "etc/shadow").string()};
+                    });
+                failures += !check(passwdBefore < passwordCommand && shadowBefore < passwordCommand &&
+                                   passwdAfter != plan->commands.end() && shadowAfter != plan->commands.end(),
+                                   (std::string(distro) + " labels account files before and after chpasswd rewrites them").c_str());
+            }
             const std::string passwordPackage =
                 distro == std::string("debian") || distro == std::string("ubuntu") ? "passwd" :
                 distro == std::string("fedora") || distro == std::string("rocky") ||
