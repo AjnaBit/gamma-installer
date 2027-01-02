@@ -86,7 +86,12 @@ sudo chmod 0440 "$ROOT/etc/sudoers.d/10-gamma-vm"
 ssh-keygen -q -t ed25519 -N "" -f "$WORK_DIR/id_ed25519"
 sudo install -d -m 0700 -o "$GAMMA_UID" -g "$GAMMA_GID" "$ROOT/home/gamma/.ssh"
 sudo install -m 0600 -o "$GAMMA_UID" -g "$GAMMA_GID" "$WORK_DIR/id_ed25519.pub" "$ROOT/home/gamma/.ssh/authorized_keys"
-sudo chroot "$ROOT" ssh-keygen -A
+# Generate only the Ed25519 host key needed by this disposable SSH guest.
+# Avoid ssh-keygen -A, which also attempts newly added host-key algorithms.
+sudo chroot "$ROOT" ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+sudo tee -a "$ROOT/etc/ssh/sshd_config" >/dev/null <<'SSH'
+HostKey /etc/ssh/ssh_host_ed25519_key
+SSH
 sudo sed -i \
   -e 's/^#\?PubkeyAuthentication.*/PubkeyAuthentication yes/' \
   -e 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' \
