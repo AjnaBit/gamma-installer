@@ -854,8 +854,8 @@ std::optional<FinalizePlan> createFinalizePlan(
         request.distribution == "rocky" || request.distribution == "almalinux";
     if (rpmTarget) {
         // Configure an offline RPM target without invoking its PAM/SELinux stack.
-        add(plan.commands, "chpasswd", {"-P", root, "-c", "SHA512"},
-            "Set the administrator password in the offline RPM target using SHA-512.", true);
+        plan.commands.push_back({"chpasswd", {"-P", root, "-c", "SHA512"},
+            "Set the administrator password in the offline RPM target using SHA-512.", true});
     } else {
         chrootAdd(plan.commands, root, {"chpasswd"},
                   "Set the administrator password from protected standard input.", true);
