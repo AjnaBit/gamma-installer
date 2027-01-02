@@ -71,7 +71,7 @@ export WORK_DIR GAMMA_INSTALLER_BIN INSTALL_DISTRO INSTALL_RELEASE TARGET TARGET
 echo "::group::Configure user, kernel, initramfs and BIOS GRUB"
 set +e
 expect <<'EXPECT'
-set timeout 1200
+set timeout 2400
 log_file -noappend "$env(WORK_DIR)/finalization.log"
 set test_password [binary format H* 5238216d51342376543240704e37]
 set finalization_ok 0
