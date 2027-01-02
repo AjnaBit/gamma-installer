@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <stdlib.h>
 #include <string>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -341,31 +342,55 @@ bool writeBootstrapFile(const fs::path& root, const BootstrapFile& file,
         error = "Cannot create bootstrap target directory: " + ec.message();
         return false;
     }
-    const fs::path temporary = destination.string() + ".gamma-tmp-" + std::to_string(getpid());
-    {
-        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        if (!output) {
-            error = "Cannot write bootstrap repository configuration: " + temporary.string();
-            return false;
-        }
-        output << file.content;
-        output.flush();
-        if (!output) {
-            error = "Failed while writing bootstrap repository configuration.";
-            output.close();
-            fs::remove(temporary, ec);
-            return false;
+    // Create the temporary file exclusively in the target directory. Unlike
+    // an ofstream with a predictable name, mkstemp cannot follow a planted
+    // symlink from an untrusted target filesystem into the live host.
+    const std::string pattern = destination.string() + ".gamma-tmp-XXXXXX";
+    std::vector<char> temporaryName(pattern.begin(), pattern.end());
+    temporaryName.push_back('\0');
+    const int fd = ::mkstemp(temporaryName.data());
+    if (fd < 0) {
+        error = "Cannot safely create bootstrap repository configuration: " +
+                std::string(std::strerror(errno));
+        return false;
+    }
+    const fs::path temporary(temporaryName.data());
+    bool ok = true;
+    std::size_t offset = 0;
+    while (offset < file.content.size()) {
+        const ssize_t count = ::write(fd, file.content.data() + offset,
+                                      file.content.size() - offset);
+        if (count > 0) offset += static_cast<std::size_t>(count);
+        else if (count < 0 && errno == EINTR) continue;
+        else {
+            error = "Failed while writing bootstrap repository configuration: " +
+                    std::string(std::strerror(errno));
+            ok = false;
+            break;
         }
     }
-    if (chmod(temporary.c_str(), static_cast<mode_t>(file.mode)) != 0) {
-        error = "Cannot set bootstrap file permissions.";
-        fs::remove(temporary, ec);
+    if (ok && ::fchmod(fd, static_cast<mode_t>(file.mode)) != 0) {
+        error = "Cannot set bootstrap file permissions: " + std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (ok && ::fsync(fd) != 0) {
+        error = "Cannot sync bootstrap repository configuration: " +
+                std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (::close(fd) != 0 && ok) {
+        error = "Cannot close bootstrap repository configuration: " +
+                std::string(std::strerror(errno));
+        ok = false;
+    }
+    if (!ok) {
+        (void)::unlink(temporary.c_str());
         return false;
     }
     fs::rename(temporary, destination, ec);
     if (ec) {
         error = "Cannot install bootstrap repository configuration: " + ec.message();
-        fs::remove(temporary, ec);
+        (void)::unlink(temporary.c_str());
         return false;
     }
     return true;
