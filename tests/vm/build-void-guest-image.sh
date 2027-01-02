@@ -16,6 +16,7 @@ cleanup() {
   if [[ -n "$LOOP_DEVICE" ]]; then sudo losetup -d "$LOOP_DEVICE" 2>/dev/null; fi
 }
 trap cleanup EXIT
+trap 'status=$?; printf "VOID_BUILD_FAILED at line %s: %s (exit %s)\\n" "${BASH_LINENO[0]}" "$BASH_COMMAND" "$status" >&2; exit "$status"' ERR
 
 curl --fail --location --retry 3 --retry-delay 5 \
   https://repo-default.voidlinux.org/live/current/void-x86_64-ROOTFS-20250202.tar.xz \
