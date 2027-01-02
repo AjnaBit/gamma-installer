@@ -762,7 +762,7 @@ std::optional<FinalizePlan> createFinalizePlan(
     } else if (request.distribution == "fedora") {
         std::vector<std::string> install{"-y", "--installroot=" + root,
             "--releasever=" + request.release, "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk", "btrfs-progs",
+            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk",
             "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
@@ -785,7 +785,7 @@ std::optional<FinalizePlan> createFinalizePlan(
             "--releasever=" + request.release, "--setopt=reposdir=" + root + "/etc/yum.repos.d",
             "--disablerepo=*", "--enablerepo=gamma-baseos", "--enablerepo=gamma-appstream",
             "install", "kernel", "dracut", "tzdata",
-            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk", "btrfs-progs",
+            "NetworkManager", "sudo", "shadow-utils", "cracklib-dicts", "gawk",
             "grub2-tools", "xkeyboard-config"};
         if (uefi) {
             install.push_back("grub2-efi-x64");
@@ -850,8 +850,16 @@ std::optional<FinalizePlan> createFinalizePlan(
         chrootAdd(plan.commands, root, {"useradd", "-m", "-G", group, "-s", "/bin/bash", "-c", request.fullName, request.username},
                   "Create the administrator account.");
     }
-    chrootAdd(plan.commands, root, {"chpasswd"},
-              "Set the administrator password from protected standard input.", true);
+    const bool rpmTarget = request.distribution == "fedora" ||
+        request.distribution == "rocky" || request.distribution == "almalinux";
+    if (rpmTarget) {
+        // Configure an offline RPM target without invoking its PAM/SELinux stack.
+        add(plan.commands, "chpasswd", {"-P", root, "-c", "SHA512"},
+            "Set the administrator password in the offline RPM target using SHA-512.", true);
+    } else {
+        chrootAdd(plan.commands, root, {"chpasswd"},
+                  "Set the administrator password from protected standard input.", true);
+    }
     if (request.distribution == "alpine")
         chrootAdd(plan.commands, root, {"rc-update", "add", "networkmanager", "default"},
                   "Enable Alpine NetworkManager at boot.");
