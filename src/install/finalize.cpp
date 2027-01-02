@@ -149,7 +149,7 @@ std::optional<std::string> readHiddenLine(const char* prompt, std::string& error
         error = "Password must contain 1 to 256 characters and no line breaks.";
         return std::nullopt;
     }
-    return std::move(value);
+    return value;
 }
 
 int runWithInput(const std::vector<std::string>& args, std::string_view input) {
@@ -541,7 +541,7 @@ std::optional<std::string> readConfirmedPassword(std::string& error) {
         return std::nullopt;
     }
     eraseSecret(*second);
-    return std::move(first);
+    return first;
 }
 
 std::optional<std::string> readBlockUuid(std::string_view device, std::string& error) {
@@ -853,9 +853,23 @@ std::optional<FinalizePlan> createFinalizePlan(
     const bool rpmTarget = request.distribution == "fedora" ||
         request.distribution == "rocky" || request.distribution == "almalinux";
     if (rpmTarget) {
-        // Configure an offline RPM target without invoking its PAM/SELinux stack.
+        // Prefix mode intentionally skips SELinux handling. Label the account
+        // databases before chpasswd can open them, then reapply labels because
+        // shadow-utils rewrites these files through temporary files.
+        add(plan.commands, "chcon",
+            {"--reference=/etc/passwd", (fs::path(root) / "etc/passwd").string()},
+            "Apply the host passwd SELinux label before updating the offline RPM account database.");
+        add(plan.commands, "chcon",
+            {"--reference=/etc/shadow", (fs::path(root) / "etc/shadow").string()},
+            "Apply the host shadow SELinux label before updating the offline RPM password database.");
         plan.commands.push_back({"chpasswd", {"-P", root, "-c", "SHA512"},
             "Set the administrator password in the offline RPM target using SHA-512.", true});
+        add(plan.commands, "chcon",
+            {"--reference=/etc/passwd", (fs::path(root) / "etc/passwd").string()},
+            "Restore the passwd SELinux label after the offline password update.");
+        add(plan.commands, "chcon",
+            {"--reference=/etc/shadow", (fs::path(root) / "etc/shadow").string()},
+            "Restore the shadow SELinux label after the offline password update.");
     } else {
         chrootAdd(plan.commands, root, {"chpasswd"},
                   "Set the administrator password from protected standard input.", true);
@@ -1096,6 +1110,12 @@ int executeFinalizePlan(const FinalizePlan& plan, std::string_view confirmation,
     };
 
     for (const auto& command : plan.commands) {
+        if (command.executable == "chcon" &&
+            !fs::exists("/sys/fs/selinux/enforce")) {
+            std::cout << "\n[Gamma Installer] Skipping SELinux label adjustment: "
+                         "the live host has no mounted SELinux filesystem.\n";
+            continue;
+        }
         std::cout << "\n[Gamma Installer] " << command.purpose << "\n"
                   << "[Gamma Installer] $ " << renderFinalizeCommand(command) << "\n";
         std::vector<std::string> args{command.executable};
